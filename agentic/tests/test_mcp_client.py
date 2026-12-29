@@ -31,7 +31,7 @@ async def test_official_client_calls_all_tools(services, config):
                 initialized = await session.initialize()
                 assert initialized.serverInfo.name == "agentic-knowledge-base"
                 await session.send_ping()
-                assert len((await session.list_tools()).tools) == 11
+                assert len((await session.list_tools()).tools) == 15
 
                 async def call(name, args):
                     result = await session.call_tool(name, args)
@@ -50,6 +50,16 @@ async def test_official_client_calls_all_tools(services, config):
                 assert (await call("kb_list_namespaces", {}))["items"]
                 await call("memory_delete", {"key": "a", "expectedRevision": memory["summary"]["revision"]})
                 await call("kb_delete_document", {"documentId": doc["documentId"]})
+                credential = await call('keycenter_upsert', {'entry': {'name': 'Test SSH', 'kind': 'ssh',
+                    'ip': '192.0.2.10', 'username': 'dev', 'port': 22, 'secrets': {'password': 'synthetic-sdk-password'}}})
+                assert (await call('keycenter_search', {'query': '192.0.2.10'}))['items'][0]['id'] == credential['id']
+                read = await call('keycenter_get', {'entryId': credential['id']})
+                assert read['secrets']['password'] == 'synthetic-sdk-password'
+                await call('keycenter_upsert', {'entryId': credential['id'],
+                    'entry': {'secrets': {'password': 'synthetic-updated'}}})
+                read = await call('keycenter_get', {'entryId': credential['id']})
+                assert read['secrets']['password'] == 'synthetic-updated' and read['username'] == 'dev'
+                await call('keycenter_delete', {'entryId': credential['id']})
     finally:
         server.should_exit = True
         await asyncio.wait_for(task, timeout=10)

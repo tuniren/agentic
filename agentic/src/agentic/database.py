@@ -58,6 +58,8 @@ class Database:
             "rag_chunk": {"id", "document_id", "ordinal", "content", "start_line", "end_line", "embedding"},
             "codex_memory": {"namespace", "key", "title", "content", "kind", "source", "revision",
                              "embedding_profile", "embedding", "created_at", "updated_at"},
+            "keycenter_entry": {"id", "name", "kind", "host", "ip", "url", "port", "username", "tags",
+                                "encrypted_secret", "revision", "created_at", "updated_at"},
         }
         rows = await (await connection.execute("""SELECT table_name, column_name FROM information_schema.columns
                                                 WHERE table_schema = 'tuai'""")).fetchall()
@@ -86,6 +88,8 @@ class Database:
             for version, name, tables in (
                 (1, "V1__rag.sql", ("rag_document", "rag_chunk")),
                 (2, "V2__codex_memory.sql", ("codex_memory",)),
+                (3, "V3__keycenter.sql", ("keycenter_entry", "keycenter_audit")),
+                (4, "V4__remove_keycenter_audit.sql", ()),
             ):
                 raw = files("agentic").joinpath("migrations", name).read_bytes()
                 checksum = hashlib.sha256(raw).hexdigest()
@@ -101,8 +105,8 @@ class Database:
                     present.append(bool(row["name"]))
                 if any(present) and not all(present):
                     raise RuntimeError("Incomplete legacy migration; repair schema explicitly")
-                adopted = all(present)
-                if adopted:
+                adopted = bool(tables) and all(present)
+                if adopted and version <= 2:
                     flyway = await (await conn.execute("SELECT to_regclass('tuai.flyway_schema_history') AS name")).fetchone()
                     if flyway["name"]:
                         old = await (await conn.execute("""SELECT success FROM tuai.flyway_schema_history
@@ -110,7 +114,7 @@ class Database:
                                                         (str(version),))).fetchone()
                         if not old or not old["success"]:
                             raise RuntimeError("Legacy Flyway migration is not successful")
-                else:
+                if not adopted:
                     await conn.execute(raw.decode().replace("${embeddingDimensions}", str(self.config.dimensions)))
                 await conn.execute("INSERT INTO tuai.agentic_schema_history(version, checksum, adopted) VALUES (%s,%s,%s)",
                                    (version, checksum, adopted))

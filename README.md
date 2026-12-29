@@ -1,6 +1,10 @@
 # agentic
 
-知识库与长期记忆 MCP 服务，以及配套的 Web 阅读和搜索界面。
+知识库、长期记忆与 Keycenter 凭据管理 MCP 服务，以及配套的 Web 管理界面。
+
+Keycenter 可以在网页或 Codex 中管理 SSH、GitLab 等平台的账号、密码、地址和端口。
+使用现有 MCP 连接即可增删改查，支持把对话中提供的登录信息保存或局部更新；
+使用方式与部署说明见 [Keycenter](agentic/docs/keycenter.md)。
 
 本仓库统一维护前后端：
 

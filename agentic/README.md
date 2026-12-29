@@ -1,6 +1,8 @@
 # agentic Knowledge and Memory MCP
 
-后端已改写为 Python 3.12+，使用 FastAPI、Uvicorn、psycopg、httpx 和 PostgreSQL / pgvector。前端继续使用 React / TypeScript。十一项 MCP 工具、阅读和搜索 API、已有数据库及向量保持兼容。
+后端已改写为 Python 3.12+，使用 FastAPI、Uvicorn、psycopg、httpx 和 PostgreSQL / pgvector。前端继续使用 React / TypeScript。原有十一项知识库与记忆 MCP 工具保持兼容，另提供四项 Keycenter 登录信息管理工具。
+
+Keycenter 支持在网页和 Codex 中新增、搜索、读取、更新和删除平台或 SSH 登录信息，沿用现有访问方式。详见 [Keycenter 使用与部署说明](docs/keycenter.md)。
 
 ## 本机启动（macOS / Linux）
 

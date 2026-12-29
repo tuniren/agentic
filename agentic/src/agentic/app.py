@@ -13,6 +13,7 @@ from .embeddings import Embeddings
 from .mcp import handle
 from .services import Services, document_id
 from .store import Store
+from .keycenter import VaultError
 
 logger = logging.getLogger(__name__)
 
@@ -29,6 +30,23 @@ class RequestGuard:
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
         headers = dict(scope["headers"])
+        vault = scope["path"].startswith('/api/keycenter')
+        if vault:
+            async def no_cache(message):
+                if message['type'] == 'http.response.start':
+                    message['headers'] = [(k, v) for k, v in message.get('headers', []) if k != b'cache-control'] + [
+                        (b'cache-control', b'no-store'), (b'pragma', b'no-cache')]
+                await send(message)
+            vault_send = no_cache
+            origin = headers.get(b'origin')
+            if origin:
+                from urllib.parse import urlsplit
+                try:
+                    same_origin = urlsplit(origin.decode()).netloc == headers.get(b'host', b'').decode()
+                except (ValueError, UnicodeError):
+                    same_origin = False
+                if not same_origin:
+                    return await problem(403, 'Invalid origin')(scope, receive, vault_send)
         if (self.api_key.strip() and scope["path"] != "/health" and
                 not hmac.compare_digest(headers.get(b"authorization", b""), ("Bearer " + self.api_key).encode())):
             return await problem(401, "Invalid or missing bearer token")(scope, receive, send)
@@ -50,7 +68,7 @@ class RequestGuard:
                 consumed = True
                 return {"type": "http.request", "body": bytes(body), "more_body": False}
             return await receive()
-        await self.app(scope, replay, send)
+        await self.app(scope, replay, vault_send if vault else send)
 
 
 def integer(request: Request, field: str, default: int) -> int:
@@ -115,6 +133,60 @@ def create_app(config: AppConfig | None = None, services: Services | None = None
     @app.api_route("/mcp", methods=["POST", "GET", "DELETE"])
     async def mcp(request: Request):
         return await handle(request, request.app.state.services)
+
+    async def vault_response(request, operation):
+        try:
+            value = await operation(request.app.state.services.keycenter)
+            return JSONResponse(jsonable_encoder(value), headers={'Cache-Control': 'no-store'})
+        except BadInput as exc:
+            return problem(400, str(exc))
+        except VaultError as exc:
+            return problem(exc.status, str(exc))
+        except Exception:
+            # Never log vault request bodies, SQL parameters, decrypted data or exception contents.
+            logger.error('Keycenter operation failed')
+            return problem(503, 'Keycenter unavailable')
+
+    @app.get('/api/keycenter/entries')
+    async def vault_entries(request: Request):
+        async def action(vault):
+            p = request.query_params
+            return await vault.search(p.get('query', ''), p.get('kind') or None, p.get('tag') or None,
+                                      integer(request, 'limit', 20), integer(request, 'offset', 0))
+        return await vault_response(request, action)
+
+    async def vault_body(request, allowed):
+        try:
+            body = await request.json()
+        except (ValueError, UnicodeError):
+            raise BadInput('Invalid JSON body') from None
+        if not isinstance(body, dict) or set(body) - set(allowed):
+            raise BadInput('Invalid credential request fields')
+        return body
+
+    @app.post('/api/keycenter/entries')
+    async def vault_create(request: Request):
+        async def action(vault):
+            body = await vault_body(request, ('entry',))
+            return await vault.upsert(body.get('entry'))
+        return await vault_response(request, action)
+
+    @app.get('/api/keycenter/entries/{identity}')
+    async def vault_get(identity: str, request: Request):
+        return await vault_response(request, lambda vault: vault.get(identity))
+
+    @app.put('/api/keycenter/entries/{identity}')
+    async def vault_update(identity: str, request: Request):
+        async def action(vault):
+            body = await vault_body(request, ('entry',))
+            return await vault.upsert(body.get('entry'), identity)
+        return await vault_response(request, action)
+
+    @app.delete('/api/keycenter/entries/{identity}')
+    async def vault_delete(identity: str, request: Request):
+        async def action(vault):
+            return await vault.delete(identity)
+        return await vault_response(request, action)
 
     @app.get("/api/namespaces")
     async def namespaces(request: Request):

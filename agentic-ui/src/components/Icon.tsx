@@ -1,6 +1,7 @@
 import type { CSSProperties } from 'react'
 
 const paths = {
+  key: 'M15 13a5 5 0 1 0-4-8 5 5 0 0 0 4 8 M11 13l-8 8 M6 18l-2-2 M9 15l-2-2',
   search: 'm21 21-4.8-4.8 M10.5 18a7.5 7.5 0 1 0 0-15 7.5 7.5 0 0 0 0 15',
   refresh: 'M20 7v5h-5 M4 17v-5h5 M6.1 6.1A8 8 0 0 1 20 12 M4 12a8 8 0 0 0 13.9 5.9',
   file: 'M14 3H5v18h14V8z M14 3v6h5 M8 13h8 M8 17h6',

@@ -114,7 +114,7 @@ def verify_endpoints(ui_url, backend_url, ui, values, namespace):
     if fetch(backend_url + "/health").get("status") != "UP":
         raise RuntimeError("Database health is not UP")
     index = (ui / "dist/index.html").read_bytes()
-    for route in ("/", "/read", "/documents"):
+    for route in ("/", "/read", "/documents", "/keycenter"):
         if fetch(ui_url + route, json_response=False) != index:
             raise RuntimeError("Served UI differs from this build: " + route)
     # Check the immutable JavaScript asset too, not just SPA fallback HTML.
@@ -133,7 +133,8 @@ def verify_endpoints(ui_url, backend_url, ui, values, namespace):
     listed = fetch(ui_url + "/mcp", {"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
     tools = {tool["name"] for tool in listed.get("result", {}).get("tools", [])}
     required = {"kb_list_namespaces", "kb_upsert_document", "kb_search", "kb_list_documents", "kb_read_document", "kb_delete_document",
-                "memory_upsert", "memory_search", "memory_list", "memory_read", "memory_delete"}
+                "memory_upsert", "memory_search", "memory_list", "memory_read", "memory_delete",
+                "keycenter_search", "keycenter_get", "keycenter_upsert", "keycenter_delete"}
     if not required.issubset(tools):
         raise RuntimeError("The deployed MCP is missing knowledge or memory tools")
     definitions = listed["result"]["tools"]
@@ -149,6 +150,11 @@ def verify_endpoints(ui_url, backend_url, ui, values, namespace):
         return json.loads(result["content"][0]["text"])
 
     groups = mcp_tool("kb_list_namespaces", {}).get("items")
+    vault = mcp_tool('keycenter_search', {'limit': 1})
+    if not isinstance(vault.get('items'), list) or any('secrets' in item for item in vault['items']):
+        raise RuntimeError('Keycenter metadata search verification failed')
+    if not isinstance(fetch(ui_url + '/api/keycenter/entries?limit=1').get('items'), list):
+        raise RuntimeError('Keycenter browser API verification failed')
     if not isinstance(groups, list):
         raise RuntimeError("MCP legacy namespace discovery failed")
     global_documents = mcp_tool("kb_list_documents", {"limit": 2})["items"]
@@ -229,7 +235,7 @@ def verify_endpoints(ui_url, backend_url, ui, values, namespace):
             counts[key] = len(result["items"])
             print(f"Verified {key}: {len(result['items'])} results", flush=True)
     # Reads only: do not insert or delete production documents/memories for a deployment probe.
-    return {"health": "UP", "mcpTools": len(tools), "uiAssets": "matched", "searchResults": counts}
+    return {"health": "UP", "mcpTools": len(tools), "uiAssets": "matched", "searchResults": counts, 'keycenter': 'verified'}
 
 
 def main(argv=None):

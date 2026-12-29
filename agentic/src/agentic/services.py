@@ -4,6 +4,7 @@ from . import domain as rules
 from .config import AppConfig
 from .embeddings import Embeddings
 from .store import Store
+from .keycenter import Keycenter
 
 
 class Services:
@@ -11,6 +12,7 @@ class Services:
         self.store = store
         self.embeddings = embeddings
         self.config = config
+        self.keycenter = Keycenter(store.db)
 
     async def namespaces(self) -> list[dict]:
         documents = await self.store.namespaces()

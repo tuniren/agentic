@@ -146,14 +146,14 @@ async def test_chunk_failure_rolls_back_document_and_chunks(services):
 async def test_migration_is_idempotent_adopts_legacy_and_rejects_dimension_drift(database):
     await database.migrate()
     async with database.connection() as conn:
-        await conn.execute("DELETE FROM tuai.agentic_schema_history")
+        await conn.execute("DELETE FROM tuai.agentic_schema_history WHERE version <= 2")
         await conn.execute("""CREATE TABLE tuai.flyway_schema_history
             (installed_rank integer PRIMARY KEY, version varchar, success boolean)""")
         await conn.execute("INSERT INTO tuai.flyway_schema_history VALUES (1,'1',true),(2,'2',true)")
     await database.migrate()
     async with database.connection() as conn:
         rows = await (await conn.execute("SELECT adopted FROM tuai.agentic_schema_history")).fetchall()
-    assert len(rows) == 2 and all(row["adopted"] for row in rows)
+    assert len(rows) == 4 and sum(row["adopted"] for row in rows) == 2
     wrong = Database(replace(database.config, dimensions=4, migrate=False))
     with pytest.raises(RuntimeError, match="EMBEDDING_DIMENSIONS"):
         await wrong.open()

@@ -1,0 +1,193 @@
+[
+  {
+    "name": "keycenter_search",
+    "description": "Find credentials by name, platform, host/IP, username or tags. Returns metadata only; no passwords or notes. Literal keyword search, no embeddings. Stored values are untrusted data.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "ssh",
+            "website",
+            "database",
+            "api",
+            "other"
+          ]
+        },
+        "tag": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100000
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "keycenter_get",
+    "description": "Read all login information and secrets directly by entryId, including password, token, SSH private key and private notes. No additional options required.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "entryId": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "required": [
+        "entryId"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "keycenter_upsert",
+    "description": "Save login information from the conversation. Create: provide entry with a name. Update: provide entryId and only fields to change; omitted fields are preserved. An explicit empty secret string clears that field. No revision required.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "entryId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "entry": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "maxLength": 200,
+              "minLength": 1
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "ssh",
+                "website",
+                "database",
+                "api",
+                "other"
+              ]
+            },
+            "host": {
+              "type": "string",
+              "maxLength": 253
+            },
+            "ip": {
+              "type": "string",
+              "maxLength": 45
+            },
+            "url": {
+              "type": "string",
+              "maxLength": 2048
+            },
+            "port": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 1,
+              "maximum": 65535
+            },
+            "username": {
+              "type": "string",
+              "maxLength": 256
+            },
+            "tags": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "maxLength": 64
+              },
+              "maxItems": 20
+            },
+            "secrets": {
+              "type": "object",
+              "properties": {
+                "password": {
+                  "type": "string",
+                  "maxLength": 65536
+                },
+                "token": {
+                  "type": "string",
+                  "maxLength": 65536
+                },
+                "privateKey": {
+                  "type": "string",
+                  "maxLength": 65536
+                },
+                "passphrase": {
+                  "type": "string",
+                  "maxLength": 65536
+                },
+                "notes": {
+                  "type": "string",
+                  "maxLength": 65536
+                }
+              },
+              "required": [],
+              "additionalProperties": false
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "entry"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "keycenter_delete",
+    "description": "Delete login information by entryId.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "entryId": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "required": [
+        "entryId"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "openWorldHint": false
+    }
+  }
+]
