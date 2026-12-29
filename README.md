@@ -1,4 +1,4 @@
-# TuAI
+# agentic
 
 知识库与长期记忆 MCP 服务，以及配套的 Web 阅读和搜索界面。
 
@@ -6,18 +6,34 @@
 
 | 目录 | 内容 | 技术栈 |
 | --- | --- | --- |
-| [tuai](tuai/README.md) | 后端、MCP、数据库迁移和部署脚本 | Scala 3、Java 25、http4s、PostgreSQL / pgvector |
-| [tuai-ui](tuai-ui/README.md) | 文档阅读与知识、记忆搜索界面 | React、TypeScript、Vite、Ant Design |
+| [agentic](agentic/README.md) | 后端、MCP、数据库迁移和部署脚本 | Python 3.12+、FastAPI、psycopg、PostgreSQL / pgvector |
+| [agentic-ui](agentic-ui/README.md) | 文档阅读与知识、记忆搜索界面 | React、TypeScript、Vite、Ant Design |
 
 ## 开发
 
-后端构建与测试（在 `tuai` 目录执行）：
+本机快速启动后端（macOS / Linux，在仓库根目录执行）：
 
-```powershell
-.\scripts\maven.ps1 clean verify
+```sh
+./agentic/scripts/run.sh
 ```
 
-前端开发（在 `tuai-ui` 目录执行）：
+需要先构建验证再启动时执行：
+
+```sh
+./agentic/scripts/build-and-run.sh
+```
+
+两个脚本均无需参数，后端监听 `127.0.0.1:8080`。Python 环境、私有配置和 Embedding SSH 转发详见 [后端启动说明](agentic/README.md#本机启动macos--linux)。
+
+后端构建与测试（在 `agentic` 目录执行）：
+
+```powershell
+uv sync --extra test
+uv run pytest
+uv run ruff check src tests
+```
+
+前端开发（在 `agentic-ui` 目录执行）：
 
 ```powershell
 npm ci
@@ -26,12 +42,14 @@ npm run dev
 
 详细配置与开发说明见两端 README。本机凭据、依赖、工具与构建产物不纳入版本控制；配置示例保留在仓库中。
 
+应用改名与数据兼容规则见 [改名说明](agentic/docs/rename.md)，线上 Google 风格前端的恢复依据见 [恢复记录](agentic-ui/docs/ui-recovery.md)。
+
 ## 统一部署
 
 从仓库根目录执行：
 
 ```powershell
-python tuai/scripts/deploy_all.py
+python agentic/scripts/deploy_all.py
 ```
 
-该脚本构建、测试和发布前后端，并验证线上服务。配置与运维说明见 [一键部署文档](tuai/docs/full-deployment.md)。
+该脚本构建、测试和发布前后端，并验证线上服务。配置与运维说明见 [一键部署文档](agentic/docs/full-deployment.md)。
