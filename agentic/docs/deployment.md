@@ -2,7 +2,7 @@
 
 日常前后端一起发布统一使用 `python scripts/deploy_all.py`，详见 [一键部署前后端](full-deployment.md)。下文保留单独后端发布、配置和回滚的底层说明。
 
-2026-11-23 已实际部署，Namespace / Deployment / Service 均为 `tuai`，NodePort 为 `30881`。数据库继续使用 `192.168.6.162:30433/tuai`。本机 Windows 和 `192.168.6.177` 均已访问健康检查成功；外部 MCP 初始化、五个工具发现及数据库文档列表调用通过。
+历史记录：2026-11-23 已实际部署，Namespace / Deployment / Service 均为 `tuai`，NodePort 为 `30881`。数据库继续使用 `192.168.6.162:30433/tuai`。本机 Windows 和 `192.168.6.177` 均已访问健康检查成功；外部 MCP 初始化、五个工具发现及数据库文档列表调用通过。
 
 本次镜像：
 
@@ -39,7 +39,7 @@ python scripts/deploy_k8s.py
 
 ## 发布配置
 
-默认读取项目 `src/agentic/config.py` 的当前默认配置，并应用同名进程环境变量覆盖。若存在 `deploy/settings.local.json`，发布脚本默认读取其中的覆盖项；也可用 `--settings-file` 显式指定其他文件。因此数据库使用当前已经验证的 `192.168.6.162:30433/tuai` 及现有账号信息；本地 Embedding 安装脚本已保存模型覆盖项，后续普通发布会继续使用集群内模型。发布强制 `SERVER_ADDRESS=0.0.0.0`、`SERVER_PORT=8080`。
+默认读取项目 `src/agentic/config.py` 的当前默认配置，并应用同名进程环境变量覆盖。若存在 `deploy/settings.local.json`，发布脚本默认读取其中的覆盖项；也可用 `--settings-file` 显式指定其他文件。当前目标数据库为 `192.168.6.162:30433/agentic`，由 `--copy-database agentic` 从旧库复制并切换 及现有账号信息；本地 Embedding 安装脚本已保存模型覆盖项，后续普通发布会继续使用集群内模型。发布强制 `SERVER_ADDRESS=0.0.0.0`、`SERVER_PORT=8080`。
 
 需要覆盖数据库或模型配置时：
 
@@ -78,7 +78,7 @@ python scripts/ingest.py C:\path\to\docs --namespace engineering --url http://19
 
 应用监听 `0.0.0.0`，NodePort 没有来源 IP 白名单，NetworkPolicy 的 ingress 未限制 from。若服务器启用 firewalld，脚本仅为该 NodePort 增加 TCP 放行，不关闭防火墙。客户端还需要具备到该内网地址的路由；是否能从公网访问取决于现有网络路由/NAT。
 
-`AGENTIC_API_KEY` 沿用当前配置。配置非空 key 时，所有 IP 都可以建立网络连接，但 MCP 请求仍需 `Authorization: Bearer <key>`；`/health` 公开。空 key 表示 MCP 无需鉴权，客户端可调用包括修改/删除在内的五个工具。
+网页、HTTP API 和 MCP 统一使用用户登录。客户端发送 `X-Agentic-Username` / `X-Agentic-Password` 或 HTTP Basic；网页使用登录会话。旧共享 `AGENTIC_API_KEY` 不再授予数据访问权，`/health` 公开。首次部署创建默认 `admin`；已有数据通过 V5 迁移归属 `liyd`。详见 [auth.md](auth.md)。
 
 容器以 UID 10001 运行，根文件系统只读，不挂载 Kubernetes API token；数据存储在现有 PostgreSQL 中，无需给应用 Pod 分配 PVC。Deployment 固定在 `k8s-6-162`，便于使用已预加载的镜像。镜像也已保存在内网仓库；节点缓存清空后重新运行发布脚本会再次预加载，无需更改运行时全局仓库配置。
 

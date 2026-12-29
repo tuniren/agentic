@@ -38,7 +38,7 @@ def main():
     expected_runtime = (release/'runtime-cpu.sha256').read_text().strip()
     if sha256(release/'runtime-cpu.tar') != expected_runtime:
         raise ValueError('CPU runtime archive checksum mismatch')
-    model_path = Path('/var/lib/tuai/ollama/models')
+    model_path = Path('/var/lib/agentic/ollama/models')
     manifest_path = model_path/'manifests/registry.ollama.ai/library/qwen3-embedding/4b'
     if sha256(manifest_path) != receipt['modelManifestSha256']:
         raise ValueError('Model manifest checksum mismatch')

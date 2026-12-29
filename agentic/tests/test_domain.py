@@ -14,7 +14,7 @@ from agentic.services import Services
 
 def test_config_defaults_aliases_and_validation():
     assert AppConfig.load({}).dimensions == 1536
-    assert AppConfig.load({}).db_url == "postgresql://192.168.6.162:30433/tuai"
+    assert AppConfig.load({}).db_url == "postgresql://192.168.6.162:30433/agentic"
     assert AppConfig.load({"TUAI_API_KEY": "a"}).api_key == "a"
     assert AppConfig.load({"TUAI_API_KEY": "a", "SELFAWARE_API_KEY": "b"}).api_key == "b"
     assert AppConfig.load({"SELFAWARE_API_KEY": "b", "AGENTIC_API_KEY": ""}).api_key == ""

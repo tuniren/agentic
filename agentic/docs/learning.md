@@ -8,7 +8,7 @@
 
 `services.py` 串联校验、读取、模型调用与提交；`store.py` 使用 psycopg 参数化 SQL。文档正文及全部分块在一个事务中更新，模型调用在写事务前完成。记忆使用全局递增 revision，并在 SQL 更新/删除时再次校验 expectedRevision，防止并发覆盖。
 
-`database.py` 管理异步连接池和迁移。保留 `tuai` schema、历史表名及原 SQL 字节，使用 `agentic_schema_history` 校验迁移文件。已有表在结构与维度检查后被接管，Flyway 历史保持原样；新数据库执行同一组 SQL。
+`database.py` 管理异步连接池和迁移。统一使用 `agentic` schema，保留历史表名及原 SQL 字节，使用 `agentic_schema_history` 校验迁移文件。已有表在结构与维度检查后被接管，Flyway 历史保持原样；新数据库执行同一组 SQL。
 
 `mcp.py` 实现无会话 Streamable HTTP，`tools.json` 是十一项工具的公开 schema。参数类型错误产生 JSON-RPC 错误，业务校验失败产生 isError 工具结果。namespace 缺省为全库访问；更新已有 source/key 时保留其分组，歧义时要求消歧。
 

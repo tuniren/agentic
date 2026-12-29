@@ -6,7 +6,7 @@
 
 十一项 MCP 工具的名称、参数、返回字段、无会话 HTTP 协议、可选 namespace、记忆 CAS revision、鉴权和请求大小限制保持兼容。阅读和搜索 API 继续供现有 React / TypeScript 前端使用。
 
-原 V1/V2 SQL 字节保留在 Python 包的 `migrations/` 中；原 `tuai` schema、表、索引、全局记忆 revision 序列及 Flyway 历史继续使用。新迁移记录 `tuai.agentic_schema_history` 接管已有结构并记录文件校验值。Embedding profile 和 UTF-16 分块窗口算法保持兼容，现有向量无需重建。
+原 V1/V2 SQL 字节保留在 Python 包的 `migrations/` 中；当前使用 `agentic` 数据库和 schema，旧 schema 在事务中改名，表、索引、全局记忆 revision 序列及 Flyway 历史保留。新迁移记录 `agentic.agentic_schema_history` 接管已有结构并记录文件校验值。Embedding profile 和 UTF-16 分块窗口算法保持兼容，现有向量无需重建。
 
 本次验证：
 

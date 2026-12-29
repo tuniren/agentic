@@ -9,6 +9,7 @@ from mcp.client.streamable_http import streamablehttp_client
 import uvicorn
 
 from agentic.app import create_app
+from agentic.auth import DEFAULT_PASSWORD
 
 
 async def test_official_client_calls_all_tools(services, config):
@@ -26,7 +27,7 @@ async def test_official_client_calls_all_tools(services, config):
                 if task.done():
                     await task
                 await asyncio.sleep(0.01)
-        async with streamablehttp_client(f"http://127.0.0.1:{port}/mcp", headers={"Authorization": "Bearer client-test"}) as streams:
+        async with streamablehttp_client(f"http://127.0.0.1:{port}/mcp", headers={"X-Agentic-Username": "admin", "X-Agentic-Password": DEFAULT_PASSWORD}) as streams:
             async with ClientSession(streams[0], streams[1]) as session:
                 initialized = await session.initialize()
                 assert initialized.serverInfo.name == "agentic-knowledge-base"

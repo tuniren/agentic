@@ -4,6 +4,7 @@ import httpx
 import pytest
 from agentic.app import create_app
 from agentic.services import Services
+from agentic.identity import User
 
 
 @pytest.fixture
@@ -11,13 +12,15 @@ def app(config, embeddings):
     store = AsyncMock()
     store.db.healthy.return_value = True
     services = Services(store, embeddings, config)
+    services.auth.resolve = AsyncMock(side_effect=lambda h: User('00000000-0000-0000-0000-000000000001', 'test')
+                                      if h.get('authorization') == 'Basic dGVzdDp0ZXN0' else None)
     return create_app(replace(config, api_key="test-token"), services)
 
 
 @pytest.fixture
 async def http(app):
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test",
-                                 headers={"Authorization": "Bearer test-token", "Accept": "application/json, text/event-stream"}) as client:
+                                 headers={"Authorization": "Basic dGVzdDp0ZXN0", "Accept": "application/json, text/event-stream"}) as client:
         yield client
 
 

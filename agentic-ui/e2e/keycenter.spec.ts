@@ -1,6 +1,13 @@
 import { expect, test } from '@playwright/test'
 import type { Entry } from '../src/lib/keycenter'
 
+test.beforeEach(async ({ page }) => {
+  const response = await page.request.post('/api/auth/login', { data: {
+    username: process.env.AGENTIC_USERNAME || 'liyd', password: process.env.AGENTIC_PASSWORD || 'Admin@9527',
+  } })
+  expect(response.ok()).toBe(true)
+})
+
 test('Keycenter creates, reads, changes and deletes credentials without a separate login', async ({ page }) => {
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))

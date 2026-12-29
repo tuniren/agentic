@@ -36,7 +36,7 @@ src/agentic/
   migrations/       原数据库迁移 SQL
 ```
 
-数据库继续使用 `tuai` schema 和历史表名。Python 迁移记录位于 `agentic_schema_history`，已有 Flyway 记录保持原样；启动时验证表结构及向量维度，不需要重新导入已有知识或记忆。更换模型仍需要显式重建相关索引。
+数据库与业务 schema 统一使用 `agentic`，历史表名保持不变。Python 迁移记录位于 `agentic_schema_history`，已有 Flyway 记录保持原样；启动时验证表结构及向量维度，不需要重新导入已有知识或记忆。更换模型仍需要显式重建相关索引。
 
 安装依赖和构建使用 `pyproject.toml`、`uv.lock`；生产依赖锁定清单位于 `requirements.lock`。不再依赖 JVM 或 Maven。代码导读见 [learning.md](docs/learning.md)，本次改写与上线结果见 [Python 改写记录](docs/python-migration.md)。
 
@@ -57,7 +57,7 @@ python scripts/deploy_all.py
 .\scripts\deploy-k8s.ps1
 ```
 
-脚本使用服务器上的 Docker 和 RKE2，本机无需安装 Docker。默认使用当前 PostgreSQL 配置，应用监听所有网卡，通过 NodePort `30881` 允许所有来源 IP 访问：`http://192.168.6.162:30881/mcp`。模型密钥和鉴权 key 可通过 Git 忽略的发布配置文件设置。完整说明见 [部署文档](docs/deployment.md)。
+脚本使用服务器上的 Docker 和 RKE2，本机无需安装 Docker。默认使用当前 PostgreSQL 配置，应用监听所有网卡，通过 NodePort `30881` 允许所有来源 IP 访问：`http://192.168.6.162:30881/mcp`。模型密钥可通过 Git 忽略的发布配置文件设置。应用使用统一用户登录。完整说明见 [部署文档](docs/deployment.md)。
 
 ## 数据库与 Embedding 配置
 
@@ -66,7 +66,7 @@ python scripts/deploy_all.py
 PostgreSQL 部署在 Kubernetes 中，对外连接地址为 `192.168.6.162:30433`，已核实映射到 `postgresql/postgresql` Service 和 `postgresql-0` Pod。2026-11-23 已为 PostgreSQL 18.6 安装 pgvector 0.8.6，在 `tuai` 库启用扩展并完成应用迁移、健康检查和 MCP 初始化验证；详见 [安装记录](docs/operations/pgvector.md)。应用不创建数据库和用户，实际连接参数通过进程环境变量覆盖：
 
 ```powershell
-$env:DB_URL = 'jdbc:postgresql://192.168.6.162:30433/tuai'
+$env:DB_URL = 'jdbc:postgresql://192.168.6.162:30433/agentic'
 $env:DB_USERNAME = '<数据库用户>'
 $env:DB_PASSWORD = '<数据库密码>'
 $env:EMBEDDING_BASE_URL = 'https://api.openai.com/v1'
@@ -75,7 +75,7 @@ $env:EMBEDDING_MODEL = 'text-embedding-3-small'
 $env:EMBEDDING_DIMENSIONS = '1536'
 ```
 
-数据库需安装 pgvector 0.5+。首次迁移尝试 `CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA public`；权限不足时由管理员在目标库预先执行。业务数据和迁移记录位于 `tuai` schema，程序改名保留该数据标识。
+数据库需安装 pgvector 0.5+。首次迁移尝试 `CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA public`；权限不足时由管理员在目标库预先执行。业务数据和迁移记录位于 `agentic` schema；旧库通过复制迁移，原库保留用于恢复。
 
 原 `V1__rag.sql` 字节保持不变，历史表名 `rag_document`、`rag_chunk` 保留以兼容已有知识文档及 Flyway 校验。结构收敛不会主动删除已有数据。
 
@@ -93,7 +93,7 @@ HNSW 支持维度 1..2000。建表后修改维度必须显式迁移并重建索�
 http://127.0.0.1:8080/mcp
 ```
 
-需要局域网访问时可设置 `SERVER_ADDRESS=0.0.0.0` 和 `AGENTIC_API_KEY`；客户端发送 `Authorization: Bearer <key>`。客户端配置示例见 [mcp.toml.example](docs/mcp.toml.example)。无 key 时适合单机开发。
+需要局域网访问时设置 `SERVER_ADDRESS=0.0.0.0`。网页使用登录会话，MCP 客户端发送 `X-Agentic-Username` / `X-Agentic-Password`，也支持 HTTP Basic。原共享 Bearer key 不再授予数据访问权。客户端配置示例见 [mcp.toml.example](docs/mcp.toml.example)，账号与隔离说明见 [auth.md](docs/auth.md)。
 
 `GET /health` 检查数据库可用性，可用返回 200，否则 503。知识库 MCP 通过 `POST /mcp` 提供；阅读界面使用 `GET /api/documents` 全库分页检索文档，不显示或选择 namespace，见 [阅读接口](docs/library-api.md)。
 
@@ -101,7 +101,7 @@ MCP 使用无会话 Streamable HTTP，响应为 JSON，不提供 SSE 事件流�
 
 ## 知识库工具
 
-namespace 是知识库的逻辑分组，例如 `project-a`、`engineering`。写入首个文档时即可使用新 namespace，无需预先创建。MCP 全部工具均可省略 namespace，默认全库搜索/列表，文档按 ID、记忆按 key 读取和删除。写入自动复用唯一 source/key 的旧记录，新资料使用内部 default 存储。namespace 仅作为旧客户端兼容过滤条件，不再要求预先绑定；旧分组重名记录返回歧义错误。标签/selector 后续独立实现，本次不迁移旧数据。当前共享 token 可以访问所有 namespace，分组不等于多用户权限隔离。
+namespace 是知识库的逻辑分组，例如 `project-a`、`engineering`。写入首个文档时即可使用新 namespace，无需预先创建。MCP 全部工具均可省略 namespace，默认全库搜索/列表，文档按 ID、记忆按 key 读取和删除。写入自动复用唯一 source/key 的旧记录，新资料使用内部 default 存储。namespace 仅作为旧客户端兼容过滤条件，不再要求预先绑定；旧分组重名记录返回歧义错误。所有查询均限于当前登录用户的数据，namespace 仅用于该用户内部的兼容过滤和消歧。V5 迁移将已有文档、片段、记忆和凭据归属 `liyd`。
 
 | 工具 | 用途 | 主要参数 |
 | --- | --- | --- |

@@ -52,7 +52,7 @@ uv run pytest
 
 ## 工具与数据
 
-全部工具均可省略 namespace。search/list 默认覆盖全库，read/delete 按稳定 key 定位；upsert 复用全库唯一 key 的旧记录与所属存储，新 key 使用内部 default 存储。旧分组中同名 key 存在多条时返回歧义错误，必须利用返回的来源信息选定记录，不能随意修改。显式 namespace 只是兼容过滤/消歧字段。Memory 使用独立表，namespace 不提供用户权限隔离。本次不迁移旧数据；标签和 selector 后续独立实现。
+全部工具均可省略 namespace。search/list 默认覆盖全库，read/delete 按稳定 key 定位；upsert 复用全库唯一 key 的旧记录与所属存储，新 key 使用内部 default 存储。旧分组中同名 key 存在多条时返回歧义错误，必须利用返回的来源信息选定记录，不能随意修改。显式 namespace 只是兼容过滤/消歧字段。Memory 使用独立表，namespace 不提供用户权限隔离。V5 起所有记忆按当前用户 ID 隔离，旧数据归属 `liyd`；全库表示当前用户的全部数据。
 
 | 工具 | 必填参数 | 可选参数 |
 | --- | --- | --- |

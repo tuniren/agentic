@@ -16,6 +16,8 @@ from agentic.database import Database
 from agentic.domain import EmbeddingFailure, digest
 from agentic.services import Services
 from agentic.store import Store
+from agentic.auth import Auth, DEFAULT_PASSWORD
+from agentic.identity import current_user
 
 
 class FakeEmbeddings:
@@ -60,7 +62,13 @@ async def database(config):
         db = Database(config)
         try:
             await db.open()
-            yield db
+            auth = Auth(db)
+            user = await auth.authenticate('admin', DEFAULT_PASSWORD)
+            token = current_user.set(user)
+            try:
+                yield db
+            finally:
+                current_user.reset(token)
         finally:
             await db.close()
             await admin.execute(sql.SQL("DROP DATABASE {} WITH (FORCE)").format(sql.Identifier(name)))
@@ -75,5 +83,5 @@ async def services(database, config, embeddings):
 async def client(services, config):
     app = create_app(replace(config, api_key="test-token"), services)
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test",
-                                 headers={"Authorization": "Bearer test-token", "Accept": "application/json, text/event-stream"}) as client:
+                                 auth=("admin", DEFAULT_PASSWORD), headers={"Accept": "application/json, text/event-stream"}) as client:
         yield client

@@ -14,6 +14,8 @@ from agentic.domain import BadInput
 from agentic.keycenter import Keycenter, VaultError, validate
 from agentic.mcp import call_tool
 from agentic.services import Services
+from agentic.auth import DEFAULT_PASSWORD
+from agentic.identity import User
 
 
 @pytest.fixture
@@ -86,7 +88,7 @@ async def test_concurrent_partial_updates_preserve_fields_and_migration(vault_se
     await vault.db.migrate()
     assert (await vault.get(one['id']))['secrets']['password'] == 'synthetic-password-甲'
     async with vault.db.connection() as conn:
-        assert (await (await conn.execute("SELECT to_regclass('tuai.keycenter_audit') AS name")).fetchone())['name'] is None
+        assert (await (await conn.execute("SELECT to_regclass('agentic.keycenter_audit') AS name")).fetchone())['name'] is None
 
 
 @pytest.mark.parametrize('bad', [
@@ -111,7 +113,7 @@ def test_fixed_key_needs_no_environment_or_external_secret():
 
 async def test_http_crud_no_additional_token_and_cache(vault_services, vault_config):
     app = create_app(vault_config, vault_services)
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://test') as client:
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://test', auth=('admin', DEFAULT_PASSWORD)) as client:
         created = await client.post('/api/keycenter/entries', json={'entry': entry()})
         assert created.status_code == 200 and created.headers['cache-control'] == 'no-store'
         identity = created.json()['id']
@@ -132,11 +134,13 @@ async def test_http_crud_no_additional_token_and_cache(vault_services, vault_con
 
 async def test_http_inherits_app_auth_and_rejects_cross_origin(config, embeddings):
     services = Services(AsyncMock(), embeddings, config)
+    services.auth.resolve = AsyncMock(side_effect=lambda h: User('00000000-0000-0000-0000-000000000001', 'test')
+                                      if h.get('authorization') == 'Basic dGVzdDp0ZXN0' else None)
     services.keycenter.search = AsyncMock(return_value={'items': [], 'total': 0})
     app = create_app(replace(config, api_key='app-token'), services)
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://test') as client:
         assert (await client.get('/api/keycenter/entries')).status_code == 401
-        response = await client.get('/api/keycenter/entries', headers={'Authorization': 'Bearer app-token'})
+        response = await client.get('/api/keycenter/entries', headers={'Authorization': 'Basic dGVzdDp0ZXN0'})
         assert response.status_code == 200  # existing app auth is sufficient
         assert response.headers['cache-control'] == 'no-store'
         response = await client.post('/api/keycenter/entries', headers={'Origin': 'http://other.test'}, json={})

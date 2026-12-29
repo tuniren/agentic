@@ -1,6 +1,17 @@
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
 
+test.beforeEach(async ({ page }, info) => {
+  if (info.title.startsWith('shows actual')) {
+    const response = await page.request.post('/api/auth/login', { data: {
+      username: process.env.AGENTIC_USERNAME || 'liyd', password: process.env.AGENTIC_PASSWORD || 'Admin@9527',
+    } })
+    expect(response.ok()).toBe(true)
+  } else {
+    await page.route('**/api/auth/me', (route) => route.fulfill({ json: { user: { id: 'test-user', username: 'test' } } }))
+  }
+})
+
 const docs = Array.from({ length: 25 }, (_, index) => ({
   id: `doc-${index}`, namespace: index % 2 ? 'alpha' : 'beta', source: index === 24 ? 'src/service.py' : `docs/${index}.md`,
   title: index === 24 ? 'Python 服务源码' : `收录文档 ${index + 1}`, metadata: { owner: '平台团队' }, chunks: index + 1, updatedAt: `2026-12-${String(index + 1).padStart(2, '0')}T12:00:00Z`,
@@ -67,6 +78,19 @@ test('shows actual global collection totals and opens full content on demand', a
   await page.screenshot({ path: '.tools/management-detail.png', fullPage: true })
   await page.getByRole('dialog').getByRole('button', { name: '关闭', exact: true }).click()
   await expect(page.getByRole('dialog')).not.toBeVisible()
+  const searched = page.waitForResponse((response) => {
+    const url = new URL(response.url())
+    return url.pathname === '/api/documents' && url.searchParams.get('query') === '数据库部署'
+  })
+  await page.getByRole('textbox', { name: '检索文档' }).fill('数据库部署')
+  const searchResponse = await searched
+  expect(searchResponse.ok()).toBe(true)
+  const matches = await searchResponse.json() as { mode: string; items: { id: string; score: number }[] }
+  expect(matches.mode).toBe('semantic')
+  expect(matches.items.length).toBeGreaterThan(0)
+  expect(new Set(matches.items.map((item) => item.id)).size).toBe(matches.items.length)
+  expect(matches.items.map((item) => item.score)).toEqual(matches.items.map((item) => item.score).sort((a, b) => b - a))
+  await expect(table(page).getByRole('row')).toHaveCount(matches.items.length + 1)
   expect(errors).toEqual([])
 })
 
@@ -85,6 +109,8 @@ test('paginates and searches all formats on the separate document list', async (
   await expect(table(page)).toContainText('Python 服务源码')
   await expect(page.locator('.overview-cards')).toHaveCount(0)
   expect(requests.at(-1)?.searchParams.get('offset')).toBe('0')
+  expect(requests.at(-1)?.searchParams.get('mode')).toBe('semantic')
+  expect(requests.at(-1)?.searchParams.get('sort')).toBe('relevance')
   await page.reload()
   await expect(page.getByRole('textbox', { name: '检索文档' })).toHaveValue('service.py')
   await expect(table(page).getByRole('row')).toHaveCount(2)
@@ -186,9 +212,13 @@ test('separates statistics and list and preserves list state across menu history
   await expect(page.locator('.management-main header, .management-main h1, .management-main [aria-label="面包屑"]')).toHaveCount(0)
   const layout = await page.locator('.management-content').evaluate(el => {
     const main = el.parentElement!.getBoundingClientRect(); const content = el.getBoundingClientRect()
-    return { top: content.top, rightGap: main.right - content.right, leftGap: content.left - main.left }
+    const account = document.querySelector('.management-sider .account-controls')!.getBoundingClientRect()
+    const sidebar = document.querySelector('.management-sider')!.getBoundingClientRect()
+    return { top: content.top, rightGap: main.right - content.right, leftGap: content.left - main.left,
+      accountInsideSidebar: account.left >= sidebar.left && account.right <= sidebar.right,
+      accountAtBottom: Math.abs(account.bottom - window.innerHeight) < 1 }
   })
-  expect(layout).toEqual({ top: 0, rightGap: 0, leftGap: 0 })
+  expect(layout).toEqual({ top: 0, rightGap: 0, leftGap: 0, accountInsideSidebar: true, accountAtBottom: true })
   await expect(page).toHaveURL(/\/documents$/)
   await expect(page.locator('.management-content')).toHaveAttribute('aria-label', '文档列表')
   await expect(page.getByRole('link', { name: '知识检索', exact: true })).toHaveCount(0)

@@ -20,13 +20,15 @@ SKIP_DIRS = {".git", ".idea", ".tools", ".venv", "node_modules", "target", "dist
 
 
 class McpClient:
-    def __init__(self, url, token=""):
+    def __init__(self, url, token="", username="", password=""):
         self.url = url.rstrip("/")
         if not self.url.endswith("/mcp"):
             self.url += "/mcp"
         self.headers = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream",
                         "MCP-Protocol-Version": "2025-06-18"}
-        if token:
+        if username and password:
+            self.headers.update({'X-Agentic-Username': username, 'X-Agentic-Password': password})
+        elif token:
             self.headers["Authorization"] = "Bearer " + token
         self.next_id = 0
 
@@ -110,7 +112,7 @@ def main():
         selected.append((path, relative))
     if args.max_files < 1 or len(selected) > args.max_files:
         parser.error(f"Selected {len(selected)} files; increase --max-files or add --exclude")
-    client = McpClient(args.url, token)
+    client = McpClient(args.url, token, os.environ.get('AGENTIC_USERNAME', ''), os.environ.get('AGENTIC_PASSWORD', ''))
     if selected and not args.dry_run:
         try:
             client.initialize()

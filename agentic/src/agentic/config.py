@@ -7,7 +7,7 @@ from urllib.parse import urlsplit
 
 DEFAULTS: dict[str, str] = {
     "SERVER_ADDRESS": "127.0.0.1", "SERVER_PORT": "8080", "AGENTIC_API_KEY": "",
-    "DB_URL": "jdbc:postgresql://192.168.6.162:30433/tuai", "DB_USERNAME": "postgres",
+    "DB_URL": "jdbc:postgresql://192.168.6.162:30433/agentic", "DB_USERNAME": "postgres",
     "DB_PASSWORD": "123456", "DB_POOL_SIZE": "10", "DB_MIGRATE": "true",
     "EMBEDDING_BASE_URL": "https://api.openai.com/v1", "EMBEDDING_PROFILE_BASE_URL": "",
     "EMBEDDING_API_KEY": "", "EMBEDDING_MODEL": "text-embedding-3-small", "EMBEDDING_DIMENSIONS": "1536",

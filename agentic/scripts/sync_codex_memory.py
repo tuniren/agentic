@@ -134,10 +134,21 @@ class McpClient:
         self.timeout = config.get("timeout_seconds", 300)
         self.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
         self.headers = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream", "MCP-Protocol-Version": "2025-06-18"}
-        token_env = config.get("token_env", "AGENTIC_API_KEY")
-        token = os.environ.get(token_env, os.environ.get("SELFAWARE_API_KEY", os.environ.get("TUAI_API_KEY", "")) if token_env == "AGENTIC_API_KEY" else "")
-        if token:
-            self.headers["Authorization"] = "Bearer " + token
+        self.headers.update(config.get('http_headers', {}))
+        username = os.environ.get('AGENTIC_USERNAME', config.get('username', ''))
+        password = os.environ.get('AGENTIC_PASSWORD', config.get('password', ''))
+        if username and password:
+            self.headers.update({'X-Agentic-Username': username, 'X-Agentic-Password': password})
+        elif not self.headers.get('X-Agentic-Username'):
+            # Reuse the user's configured MCP credentials; never write them into sync state/logs.
+            import tomllib
+            codex_config = Path(config.get('codex_config', Path.home() / '.codex/config.toml'))
+            if codex_config.is_file():
+                servers = tomllib.loads(codex_config.read_text()).get('mcp_servers', {})
+                for server in servers.values():
+                    if server.get('url', '').rstrip('/') == self.url.rstrip('/'):
+                        self.headers.update(server.get('http_headers', {}))
+                        break
         self.serial = 0
 
     def request(self, method, params, notification=False):

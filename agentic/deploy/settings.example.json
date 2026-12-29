@@ -1,5 +1,5 @@
 {
-  "DB_URL": "jdbc:postgresql://192.168.6.162:30433/tuai",
+  "DB_URL": "jdbc:postgresql://192.168.6.162:30433/agentic",
   "DB_USERNAME": "postgres",
   "DB_PASSWORD": "replace-with-current-database-password",
   "EMBEDDING_BASE_URL": "https://api.openai.com/v1",

@@ -65,17 +65,18 @@ def get(kind, name):
 
 def verify_public_endpoint(base):
     opener=urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    headers={'X-Agentic-Username':'admin','X-Agentic-Password':'Admin@9527'}
     message={'jsonrpc':'2.0','id':1,'method':'tools/call','params':{'name':'kb_list_documents','arguments':{'namespace':'agentic','limit':1}}}
     # A ready Pod may precede the NodePort endpoint update by a few seconds.
     for attempt in range(6):
         try:
             with opener.open(base,timeout=5) as response:
                 if '<title>agentic' not in response.read().decode(): raise RuntimeError('Unexpected UI response')
-            request=urllib.request.Request(base+'/mcp',data=json.dumps(message).encode(),headers={'Content-Type':'application/json','Accept':'application/json, text/event-stream','Origin':base})
+            request=urllib.request.Request(base+'/mcp',data=json.dumps(message).encode(),headers=dict(headers, **{'Content-Type':'application/json','Accept':'application/json, text/event-stream','Origin':base}))
             with opener.open(request,timeout=5) as response:
                 result=json.load(response)
                 if 'error' in result or result['result'].get('isError'):raise RuntimeError('MCP proxy validation failed')
-            with opener.open(base+'/api/namespaces',timeout=5) as response:
+            with opener.open(urllib.request.Request(base+'/api/namespaces',headers=headers),timeout=5) as response:
                 if not isinstance(json.load(response),list):raise RuntimeError('Namespace API proxy validation failed')
             return
         except (urllib.error.URLError, TimeoutError, ConnectionError):

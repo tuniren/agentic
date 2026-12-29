@@ -21,7 +21,7 @@ def main():
     release = args.resume_release or '/root/agentic/embeddings/' + datetime.now().strftime('%Y%m%d-%H%M%S')
     prepare_release(args.host, release)
     # Models persist independently of Pod/container lifetime. Blobs are content-addressed.
-    model_path = '/var/lib/tuai/ollama/models'
+    model_path = '/var/lib/agentic/ollama/models'
     for path in ([] if args.resume_release else sorted((assets/'models').rglob('*'))):
         if path.is_file():
             destination = model_path + '/' + path.relative_to(assets/'models').as_posix()

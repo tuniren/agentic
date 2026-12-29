@@ -1,4 +1,5 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
 import Icon from './components/Icon'
 import Keycenter from './components/Keycenter'
 import DocumentDialog from './components/DocumentDialog'
@@ -22,7 +23,7 @@ function locationFromUrl(): Location {
   }
   window.history.replaceState(null, '', url)
   const params = url.searchParams
-  return { id: params.get('document') || undefined, page: Math.max(1, Number(params.get('page')) || 1), pageSize: [10, 20, 50].includes(Number(params.get('size'))) ? Number(params.get('size')) : 20, query: params.get('query') || '', view: url.pathname === '/keycenter' ? 'keycenter' : params.get('document') || params.get('view') !== 'stats' ? 'list' : 'stats', sort: (['updatedAt', 'title', 'source', 'chunks'].includes(params.get('sort') || '') ? params.get('sort') : 'updatedAt') as DocumentSort, order: params.get('order') === 'asc' ? 'asc' : 'desc' }
+  return { id: params.get('document') || undefined, page: Math.max(1, Number(params.get('page')) || 1), pageSize: [10, 20, 50].includes(Number(params.get('size'))) ? Number(params.get('size')) : 20, query: params.get('query') || '', view: url.pathname === '/keycenter' ? 'keycenter' : params.get('document') || params.get('view') !== 'stats' ? 'list' : 'stats', sort: (['relevance', 'updatedAt', 'title', 'source', 'chunks'].includes(params.get('sort') || '') ? params.get('sort') : params.get('query') ? 'relevance' : 'updatedAt') as DocumentSort, order: params.get('order') === 'asc' ? 'asc' : 'desc' }
 }
 
 const dateFormatter = new Intl.DateTimeFormat('zh-CN', { month: 'long', day: 'numeric', year: 'numeric' })
@@ -31,7 +32,7 @@ function formatDate(value: string) {
   return Number.isNaN(date.getTime()) ? '更新时间未知' : dateFormatter.format(date)
 }
 
-export default function App() {
+export default function App({ account }: { account: ReactNode }) {
   const [notice, setNotice] = useState('')
   const [menuOpen, setMenuOpen] = useState(true)
   useEffect(() => { if (!notice) return; const timer = window.setTimeout(() => setNotice(''), 3000); return () => window.clearTimeout(timer) }, [notice])
@@ -66,7 +67,7 @@ export default function App() {
 
   useEffect(() => {
     if (location.view !== 'list' || filter.trim() === location.query) return
-    const timer = window.setTimeout(() => navigate({ ...location, query: filter.trim(), page: 1, id: undefined }, true), 300)
+    const timer = window.setTimeout(() => navigate({ ...location, query: filter.trim(), sort: filter.trim() ? 'relevance' : 'updatedAt', order: 'desc', page: 1, id: undefined }, true), 300)
     return () => window.clearTimeout(timer)
   }, [filter, location, navigate])
 
@@ -198,6 +199,7 @@ export default function App() {
           </div>}
           <button role="menuitem" aria-label="Keycenter" aria-current={location.view === 'keycenter' ? 'page' : undefined} className={`nav-item${location.view === 'keycenter' ? ' selected' : ''}`} title="Keycenter" onClick={() => changeView('keycenter')}><Icon name="key" /><span className="nav-label">Keycenter</span></button>
         </nav>
+        {account}
       </div>
     </aside>
     <div className="management-main">
@@ -212,7 +214,7 @@ export default function App() {
             { title: '知识片段', value: stats.data?.totalChunks, suffix: '个' },
           ].map((item) => <section className="statistic" key={item.title} aria-label={item.title}><div className="stat-label">{item.title}</div><div className="stat-number"><span className="stat-value">{item.value?.toLocaleString() ?? '—'}</span><span className="stat-unit">{item.suffix}</span></div></section>)}</div>
         </> : <section className="documents-card" aria-label="文档列表">
-          <div className="documents-tools"><div className="search-field"><Icon name="search" /><input value={filter} onChange={(event) => setFilter(event.target.value)} placeholder="搜索文档" aria-label="检索文档" maxLength={1000} />{filter && <button className="clear-search" title="清空搜索" aria-label="清空搜索" onClick={() => setFilter('')}><Icon name="close" /></button>}</div>{refreshButton}</div>
+          <div className="documents-tools"><div className="search-field"><Icon name="search" /><input value={filter} onChange={(event) => setFilter(event.target.value)} placeholder="描述你要查找的文档" aria-label="检索文档" title="默认按语义搜索" maxLength={1000} />{filter && <button className="clear-search" title="清空搜索" aria-label="清空搜索" onClick={() => setFilter('')}><Icon name="close" /></button>}</div>{refreshButton}</div>
           {library.error ? <div className="error-panel" role="alert"><strong>暂时无法加载文档</strong><p>{library.error}</p><button onClick={() => setRevision((value) => value + 1)}>重新连接</button></div> : <>
             <table className="documents-table" aria-label="收录文档" aria-busy={loadingList}>
               <colgroup><col /><col /><col style={{ width: 104 }} /><col style={{ width: 104 }} /><col style={{ width: 148 }} /><col style={{ width: 64 }} /></colgroup>

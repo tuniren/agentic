@@ -1,6 +1,5 @@
 """HTTP application, resource lifespan, authentication and bounded request bodies."""
 from contextlib import asynccontextmanager
-import hmac
 import logging
 import httpx
 from fastapi import FastAPI, Request
@@ -14,6 +13,8 @@ from .mcp import handle
 from .services import Services, document_id
 from .store import Store
 from .keycenter import VaultError
+from .auth import COOKIE, SESSION_SECONDS
+from .identity import current_user
 
 logger = logging.getLogger(__name__)
 
@@ -23,33 +24,39 @@ def problem(status: int, detail: str) -> JSONResponse:
 
 
 class RequestGuard:
-    def __init__(self, app, api_key: str):
-        self.app, self.api_key = app, api_key
+    def __init__(self, app):
+        self.app = app
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
-        headers = dict(scope["headers"])
-        vault = scope["path"].startswith('/api/keycenter')
-        if vault:
-            async def no_cache(message):
-                if message['type'] == 'http.response.start':
-                    message['headers'] = [(k, v) for k, v in message.get('headers', []) if k != b'cache-control'] + [
-                        (b'cache-control', b'no-store'), (b'pragma', b'no-cache')]
-                await send(message)
-            vault_send = no_cache
-            origin = headers.get(b'origin')
-            if origin:
-                from urllib.parse import urlsplit
-                try:
-                    same_origin = urlsplit(origin.decode()).netloc == headers.get(b'host', b'').decode()
-                except (ValueError, UnicodeError):
-                    same_origin = False
-                if not same_origin:
-                    return await problem(403, 'Invalid origin')(scope, receive, vault_send)
-        if (self.api_key.strip() and scope["path"] != "/health" and
-                not hmac.compare_digest(headers.get(b"authorization", b""), ("Bearer " + self.api_key).encode())):
-            return await problem(401, "Invalid or missing bearer token")(scope, receive, send)
+        from urllib.parse import urlsplit
+        headers = {key.decode('latin1'): value.decode('latin1') for key, value in scope['headers']}
+        path = scope['path']
+        protected = path == '/mcp' or path.startswith('/api/')
+        async def no_cache(message):
+            if protected and message['type'] == 'http.response.start':
+                message['headers'] = [(k, v) for k, v in message.get('headers', []) if k != b'cache-control'] + [
+                    (b'cache-control', b'no-store')]
+            await send(message)
+        if protected and headers.get('origin'):
+            try:
+                origin = urlsplit(headers['origin'])
+                same = origin.scheme in ('http', 'https') and origin.netloc == headers.get('host')
+            except ValueError:
+                same = False
+            if not same:
+                return await problem(403, 'Invalid origin')(scope, receive, no_cache)
+        user = None
+        if protected and path != '/api/auth/login':
+            try:
+                user = await scope['app'].state.services.auth.resolve(headers)
+            except Exception:
+                logger.error('Authentication unavailable')
+                return await problem(503, 'Authentication unavailable')(scope, receive, no_cache)
+            if user is None:
+                response = problem(401, '请登录或提供有效的 Agentic 用户名和密码')
+                return await response(scope, receive, no_cache)
         body = bytearray()
         while True:
             message = await receive()
@@ -57,7 +64,7 @@ class RequestGuard:
                 return
             body.extend(message.get("body", b""))
             if len(body) > 2 * 1024 * 1024:
-                return await problem(413, "Request body exceeds 2 MiB")(scope, receive, send)
+                return await problem(413, "Request body exceeds 2 MiB")(scope, receive, no_cache)
             if not message.get("more_body", False):
                 break
         consumed = False
@@ -68,7 +75,12 @@ class RequestGuard:
                 consumed = True
                 return {"type": "http.request", "body": bytes(body), "more_body": False}
             return await receive()
-        await self.app(scope, replay, vault_send if vault else send)
+        scope.setdefault('state', {})['user'] = user
+        token = current_user.set(user)
+        try:
+            await self.app(scope, replay, no_cache)
+        finally:
+            current_user.reset(token)
 
 
 def integer(request: Request, field: str, default: int) -> int:
@@ -89,7 +101,7 @@ async def respond(action, search: bool = False):
     except MissingDocument:
         return JSONResponse({"message": "文档不存在或已被删除。"}, status_code=404)
     except EmbeddingFailure:
-        return JSONResponse({"message": "语义检索服务暂时不可用，请重试或切换关键词搜索。" if search else "Knowledge library unavailable"}, status_code=503)
+        return JSONResponse({"message": "语义检索服务暂时不可用，请稍后重试。" if search else "Knowledge library unavailable"}, status_code=503)
     except Exception:
         logger.exception("Service request failed")
         return JSONResponse({"message": "检索服务暂时不可用，请稍后重试。" if search else "Knowledge library unavailable"}, status_code=503)
@@ -119,8 +131,39 @@ def create_app(config: AppConfig | None = None, services: Services | None = None
         logger.error("Unhandled request failure", exc_info=exc)
         return problem(500, "Internal server error")
 
-    app.add_middleware(RequestGuard, api_key=config.api_key)
+    app.add_middleware(RequestGuard)
     app.state.services = services
+
+    @app.post('/api/auth/login')
+    async def login(request: Request):
+        try:
+            body = await request.json()
+            if not isinstance(body, dict) or set(body) != {'username', 'password'}:
+                return problem(400, '请填写用户名和密码')
+            result = await request.app.state.services.auth.login(body['username'], body['password'])
+        except (ValueError, UnicodeError):
+            return problem(400, '登录请求格式无效')
+        except Exception:
+            logger.error('Login unavailable')
+            return problem(503, '登录服务暂时不可用')
+        if result is None:
+            return problem(401, '用户名或密码错误')
+        user, token = result
+        response = JSONResponse({'user': user.public()})
+        response.set_cookie(COOKIE, token, max_age=SESSION_SECONDS, httponly=True, samesite='strict',
+                            secure=request.url.scheme == 'https', path='/')
+        return response
+
+    @app.get('/api/auth/me')
+    async def me(request: Request):
+        return {'user': request.state.user.public()}
+
+    @app.post('/api/auth/logout')
+    async def logout(request: Request):
+        await request.app.state.services.auth.logout(request.headers)
+        response = JSONResponse({'loggedOut': True})
+        response.delete_cookie(COOKIE, path='/')
+        return response
 
     @app.get("/health")
     async def health(request: Request):
@@ -198,8 +241,9 @@ def create_app(config: AppConfig | None = None, services: Services | None = None
             p = request.query_params
             return await request.app.state.services.browse(p.get("namespace") or None, p.get("query", ""),
                                                           integer(request, "limit", 20), integer(request, "offset", 0),
-                                                          p.get("sort", "updatedAt"), p.get("order", "desc"), p.get("format", "all"))
-        return await respond(action)
+                                                          p.get("sort"), p.get("order", "desc"), p.get("format", "all"),
+                                                          p.get("mode", "semantic"))
+        return await respond(action, search=True)
 
     @app.get("/api/documents/stats")
     async def document_stats(request: Request):

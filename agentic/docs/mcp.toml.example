@@ -1,11 +1,10 @@
-# Example for MCP clients supporting this TOML format (including Codex).
-# Other clients: configure a Streamable HTTP MCP server using the same URL.
-# Knowledge (kb_*) and remote memory (memory_*) share this endpoint.
-# No namespace binding is needed; tools default to global library access.
+# All knowledge, memory and Keycenter data belongs to the authenticated user.
+# No namespace binding is needed; global queries cover that user's data only.
 [mcp_servers.agentic]
 url = "http://192.168.6.162:30881/mcp"
-# CPU indexing of long documents can take more than the default 60 seconds.
 tool_timeout_sec = 300
-# For a locally running Python service instead: http://127.0.0.1:8080/mcp
-# Set this environment variable in the client process if the server enables authentication.
-# bearer_token_env_var = "AGENTIC_API_KEY"
+startup_timeout_sec = 20
+
+[mcp_servers.agentic.http_headers]
+X-Agentic-Username = "your-username"
+X-Agentic-Password = "your-password"

@@ -134,6 +134,7 @@ def deploy(args):
             if active.returncode == 0:
                 run(["firewall-cmd", "--add-port=" + str(args.node_port) + "/tcp"])
                 run(["firewall-cmd", "--permanent", "--add-port=" + str(args.node_port) + "/tcp"])
+        run(["kubectl", "-n", "agentic", "scale", "deployment/agentic", "--replicas=1"])
         run(["kubectl", "-n", "agentic", "rollout", "status", "deployment/agentic", "--timeout=50s"])
         if args.stage:
             print("Backend ready on ClusterIP; public verification follows the rename handoff.", flush=True)
@@ -144,8 +145,8 @@ def deploy(args):
         body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
             "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "agentic-deploy", "version": "1"}}}).encode()
         headers = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream"}
-        if settings.get("AGENTIC_API_KEY"):
-            headers["Authorization"] = "Bearer " + settings["AGENTIC_API_KEY"]
+        # The bundled admin account verifies discovery without reading another user's data.
+        headers.update({'X-Agentic-Username': 'admin', 'X-Agentic-Password': 'Admin@9527'})
         initialized = read_json(opener, urllib.request.Request("http://192.168.6.162:" + str(args.node_port) + "/mcp", data=body, headers=headers))
         if initialized["result"]["serverInfo"]["name"] != "agentic-knowledge-base":
             raise RuntimeError("Unexpected MCP server identity")

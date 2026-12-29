@@ -90,9 +90,9 @@ def current_images(host, namespace="agentic"):
 
 def verify_endpoints(ui_url, backend_url, ui, values, namespace):
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-    headers = {}
-    if values.get("AGENTIC_API_KEY"):
-        headers["Authorization"] = "Bearer " + values["AGENTIC_API_KEY"]
+    from agentic.auth import DEFAULT_PASSWORD
+    headers = {'X-Agentic-Username': os.environ.get('AGENTIC_USERNAME', 'liyd'),
+               'X-Agentic-Password': os.environ.get('AGENTIC_PASSWORD', DEFAULT_PASSWORD)}
 
     def fetch(url, body=None, json_response=True):
         request_headers = dict(headers)
@@ -113,6 +113,15 @@ def verify_endpoints(ui_url, backend_url, ui, values, namespace):
 
     if fetch(backend_url + "/health").get("status") != "UP":
         raise RuntimeError("Database health is not UP")
+    for path in ('/api/documents', '/api/keycenter/entries', '/mcp'):
+        try:
+            opener.open(backend_url + path, timeout=10)
+            raise RuntimeError('Anonymous data access is still allowed')
+        except urllib.error.HTTPError as error:
+            if error.code != 401:
+                raise RuntimeError('Unexpected anonymous response') from None
+    if fetch(ui_url + '/api/auth/me')['user']['username'] != headers['X-Agentic-Username']:
+        raise RuntimeError('Probe identity does not match')
     index = (ui / "dist/index.html").read_bytes()
     for route in ("/", "/read", "/documents", "/keycenter"):
         if fetch(ui_url + route, json_response=False) != index:
@@ -201,6 +210,21 @@ def verify_endpoints(ui_url, backend_url, ui, values, namespace):
         if adjacent.get("id") != summary["id"]:
             raise RuntimeError("Reader relative-link resolution failed")
     print("Verified collection statistics, document sorting, global pagination, ID reads and document-relative links", flush=True)
+    semantic_page = fetch(ui_url + "/api/documents?" + urllib.parse.urlencode({"query": "数据库部署", "limit": 2}))
+    semantic_items = semantic_page.get("items", [])
+    if semantic_page.get("mode") != "semantic" or any(not isinstance(item.get("score"), (int, float)) for item in semantic_items):
+        raise RuntimeError("Document list does not use semantic search by default")
+    if semantic_items != sorted(semantic_items, key=lambda item: item["score"], reverse=True):
+        raise RuntimeError("Semantic document list is not ordered by relevance")
+    if len({item["id"] for item in semantic_items}) != len(semantic_items):
+        raise RuntimeError("Semantic document list repeats documents")
+    if stats["total"] > 0 and not semantic_items:
+        raise RuntimeError("Semantic document list returned no evidence for a populated library")
+    if semantic_page["total"] > 2:
+        next_page = fetch(ui_url + "/api/documents?" + urllib.parse.urlencode({"query": "数据库部署", "limit": 2, "offset": 2}))
+        if next_page["total"] != semantic_page["total"] or {item["id"] for item in next_page["items"]} & {item["id"] for item in semantic_items}:
+            raise RuntimeError("Semantic document pagination is inconsistent")
+    print("Verified semantic document list, relevance ranking and unique-document pagination", flush=True)
     namespaces = fetch(ui_url + "/api/namespaces")
     if not isinstance(namespaces, list):
         raise RuntimeError("Namespace proxy validation failed")
@@ -244,9 +268,10 @@ def main(argv=None):
     parser.add_argument("--public-host", default="192.168.6.162")
     parser.add_argument("--ui-dir", type=Path, default=ROOT.parent / "agentic-ui")
     parser.add_argument("--settings-file", type=Path)
+    parser.add_argument("--copy-database", help="Copy the current application database after both builds; preserves the source and refuses an existing destination")
     parser.add_argument("--backend-port", type=int, default=30881)
     parser.add_argument("--ui-port", type=int, default=30882)
-    parser.add_argument("--namespace", default="tuai", help="Existing knowledge namespace for read-only deployment probes; independent of the application name")
+    parser.add_argument("--namespace", default=None, help="Existing knowledge namespace for read-only deployment probes; independent of the application name")
     parser.add_argument("--skip-install", action="store_true", help="Skip npm ci when lockfile dependencies are already installed")
     parser.add_argument("--skip-browser-tests", action="store_true", help="Skip the final Playwright tests; HTTP probes still run")
     parser.add_argument("--dry-run", action="store_true", help="Print the plan without building or changing remote state")
@@ -306,6 +331,23 @@ def main(argv=None):
             shutil.copyfile(source / ".tools/image.json", target)
             receipt[name] = json.loads(target.read_text(encoding="utf-8"))
         save()
+        if args.copy_database:
+            from copy_database import target_url, copy_database
+            next_url = target_url(values['DB_URL'], args.copy_database)
+            if next_url != values['DB_URL']:
+                print('\n[02-database-copy] Stopping application connections for a consistent database copy', flush=True)
+                remote(args.host, ['kubectl', '-n', previous_namespace, 'scale', 'deployment/' + previous_namespace, '--replicas=0'])
+                remote(args.host, ['kubectl', '-n', previous_namespace, 'rollout', 'status', 'deployment/' + previous_namespace, '--timeout=80s'])
+                try:
+                    values['DB_URL'] = copy_database(values, args.copy_database)
+                except Exception:
+                    remote(args.host, ['kubectl', '-n', previous_namespace, 'scale', 'deployment/' + previous_namespace, '--replicas=1'])
+                    raise
+                with private_settings.open('w', encoding='utf-8') as stream:
+                    json.dump(values, stream)
+                receipt['databaseCopiedTo'] = args.copy_database
+                save()
+                print('Database copied; original retained; deploying with the new connection', flush=True)
         if previous_namespace != "agentic":
             migration = "/root/agentic/renames/" + directory.name
             prepare_release(args.host, migration)
@@ -335,6 +377,15 @@ def main(argv=None):
         if not args.skip_browser_tests:
             browser_env["PLAYWRIGHT_BASE_URL"] = ui_url
             run_step("06-browser-tests", [*npm, "run", "test:e2e"], ui, directory, browser_env)
+        if receipt.get('databaseCopiedTo'):
+            # Persist the explicit local override so later deployments cannot silently reconnect to the old database.
+            overrides = json.loads(settings_file.read_text()) if settings_file else {}
+            overrides['DB_URL'] = values['DB_URL']
+            destination = settings_file or (ROOT / 'deploy/settings.local.json')
+            descriptor = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(descriptor, 'w', encoding='utf-8') as stream:
+                json.dump(overrides, stream, indent=2)
+                stream.write('\n')
         if migration:
             remote(args.host, ["python3", migration + "/rename_release.py", "complete", "--directory", migration, "--legacy", previous_namespace])
         receipt.update({"status": "success", "completedAt": timestamp(), "browserTests": "skipped" if args.skip_browser_tests else "passed"})

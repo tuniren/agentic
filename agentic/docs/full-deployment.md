@@ -30,10 +30,10 @@ python ../agentic/scripts/deploy_all.py
 3. 前端 `npm ci`、单元测试、TypeScript 与 Vite 构建，构建 Nginx 镜像并推送、预加载。
 4. 两个构建都成功后，使用本次固定的镜像记录依次发布后端和前端，等待滚动更新。
 5. 校验集群内两个镜像 digest 都与本次发布一致。
-6. 验证数据库健康、首页、`/documents` 与 `/keycenter` 的 HTML/JS 与本地构建一致、MCP 十五个工具（十一项知识/记忆及四项 Keycenter）、无 namespace 必填的 schema、全库列表/读取/双模式检索、全库收录统计、Keycenter 元数据查询，以及兼容接口和全库的真实文档关键词/语义检索、记忆关键词检索及结果所属分组。
+6. 验证数据库健康、匿名请求被拒绝、登录身份、首页、`/documents` 与 `/keycenter` 的 HTML/JS 与本地构建一致、MCP 十五个工具（十一项知识/记忆及四项 Keycenter）、无 namespace 必填的 schema、当前用户的全库列表/读取/双模式检索、全库收录统计、Keycenter 元数据查询，以及兼容接口和全库的真实文档关键词/语义检索、记忆关键词检索及结果所属分组。
 7. 对实际线上地址执行完整 Playwright 浏览器测试，包括独立统计页与列表页、菜单切换、页面滚动和 PC 宽屏布局。
 
-部署探针不写入生产文档、记忆或真实凭据，Keycenter 查询按设计记录访问审计。浏览器用例同时覆盖真实文档读取和拦截的固定测试数据，包括 Keycenter 增删改查；真实语义搜索由 HTTP 部署探针单独检查。
+部署探针不写入生产文档、记忆或真实凭据，Keycenter 没有操作记录功能。浏览器用例同时覆盖真实文档读取和拦截的固定测试数据，包括 Keycenter 增删改查；真实语义搜索由 HTTP 部署探针单独检查。
 
 页面：<http://192.168.6.162:30882>；管理页：<http://192.168.6.162:30882/documents>；MCP：<http://192.168.6.162:30881/mcp>。
 
@@ -59,7 +59,10 @@ python scripts/deploy_all.py --skip-install
 # 非默认前端位置或私有发布配置
 python scripts/deploy_all.py --ui-dir C:/source/tuniren/agentic/agentic-ui --settings-file deploy/settings.local.json
 
-# 指定线上只读验证的 namespace
+# 将现有数据库完整复制为 agentic，切换连接并保留原库
+python scripts/deploy_all.py --copy-database agentic
+
+# 可选：指定历史数据分组用于只读验证
 python scripts/deploy_all.py --namespace tuai
 ```
 
@@ -77,4 +80,6 @@ Python 迁移由后端启动时执行，保留已有 Flyway 历史并校验旧�
 
 ## 应用改名
 
-从旧应用迁移的资源备份、端口接管与自动恢复规则见 [改名说明](rename.md)。旧知识分组与数据库保持原值。Python 脚本测试会在构建前运行。
+从旧应用迁移的资源备份、端口接管与自动恢复规则见 [改名说明](rename.md)。旧知识分组保持原值；当前数据库与 schema 统一为 `agentic`，原数据库保留用于恢复。Python 脚本测试会在构建前运行。
+
+统一登录后，发布探针默认以 `liyd` 读取迁移后的数据；全新空库可用环境变量 `AGENTIC_USERNAME=admin`。探针密码可通过 `AGENTIC_PASSWORD` 配置，默认使用初始账号密码。

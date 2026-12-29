@@ -49,7 +49,7 @@ async def test_document_lifecycle_global_reads_search_paging_and_rollback(servic
     with pytest.raises(MissingDocument):
         await services.delete_document("wrong", str(a["documentId"]))
     await services.delete_document(None, str(a["documentId"]))
-    assert not await services.store.rows("SELECT id FROM tuai.rag_chunk WHERE document_id=%s", (a["documentId"],))
+    assert not await services.store.rows("SELECT id FROM agentic.rag_chunk WHERE document_id=%s", (a["documentId"],))
     with pytest.raises(MissingDocument):
         await services.get_document(None, str(a["documentId"]))
 
@@ -60,11 +60,11 @@ async def test_library_browse_all_formats_literal_query_counts_resolve_and_recen
     await services.upsert_document(doc("other.md", "other"), "beta")
     namespaces = await services.store.namespaces()
     assert namespaces[0] == {"namespace": "alpha", "documents": 4, "markdownDocuments": 3}
-    page = await services.browse("alpha", " %_ ", 2, 0, "source", "asc")
+    page = await services.browse("alpha", " %_ ", 2, 0, "source", "asc", mode="keyword")
     assert page["total"] == 4
     assert page["items"][0]["source"] == "README.md"
     assert len(page["items"]) == 2
-    assert (await services.browse("alpha", "does-not-exist", 20, 0))["total"] == 0
+    assert (await services.browse("alpha", "does-not-exist", 20, 0, mode="keyword"))["total"] == 0
     resolved = await services.resolve("alpha", "docs/z.MD")
     assert resolved["source"] == "docs/z.MD"
     assert len(await services.store.recent_documents(None, 3)) == 3
@@ -146,20 +146,20 @@ async def test_chunk_failure_rolls_back_document_and_chunks(services):
 async def test_migration_is_idempotent_adopts_legacy_and_rejects_dimension_drift(database):
     await database.migrate()
     async with database.connection() as conn:
-        await conn.execute("DELETE FROM tuai.agentic_schema_history WHERE version <= 2")
-        await conn.execute("""CREATE TABLE tuai.flyway_schema_history
+        await conn.execute("DELETE FROM agentic.agentic_schema_history WHERE version <= 2")
+        await conn.execute("""CREATE TABLE agentic.flyway_schema_history
             (installed_rank integer PRIMARY KEY, version varchar, success boolean)""")
-        await conn.execute("INSERT INTO tuai.flyway_schema_history VALUES (1,'1',true),(2,'2',true)")
+        await conn.execute("INSERT INTO agentic.flyway_schema_history VALUES (1,'1',true),(2,'2',true)")
     await database.migrate()
     async with database.connection() as conn:
-        rows = await (await conn.execute("SELECT adopted FROM tuai.agentic_schema_history")).fetchall()
-    assert len(rows) == 4 and sum(row["adopted"] for row in rows) == 2
+        rows = await (await conn.execute("SELECT adopted FROM agentic.agentic_schema_history")).fetchall()
+    assert len(rows) == 5 and sum(row["adopted"] for row in rows) == 2
     wrong = Database(replace(database.config, dimensions=4, migrate=False))
     with pytest.raises(RuntimeError, match="EMBEDDING_DIMENSIONS"):
         await wrong.open()
     await wrong.close()
     async with database.connection() as conn:
-        await conn.execute("UPDATE tuai.agentic_schema_history SET checksum='tampered' WHERE version=1")
+        await conn.execute("UPDATE agentic.agentic_schema_history SET checksum='tampered' WHERE version=1")
     with pytest.raises(RuntimeError, match="checksum"):
         await database.migrate()
 
@@ -214,7 +214,7 @@ async def test_unified_reader_pages_and_follows_links_without_scope(client, serv
     assert {item['source'] for item in result['items']} == {'code.py', 'docs/README.md'}
     response = await client.get('/api/documents', params={'offset': 2, 'limit': 2})
     assert response.json()['total'] == 6 and len(response.json()['items']) == 2
-    response = await client.get('/api/documents', params={'query': 'other target'})
+    response = await client.get('/api/documents', params={'query': 'other target', 'mode': 'keyword'})
     assert response.json()['total'] == 1
     response = await client.get('/api/documents/' + str(beta['documentId']))
     assert response.status_code == 200 and response.json()['id'] == str(beta['documentId'])
@@ -249,9 +249,66 @@ async def test_document_management_stats_all_formats_sorting_and_validation(clie
     assert markdown['total'] == 2 and other['total'] == 2
     assert all(item['source'].lower().endswith(('.md', '.markdown')) for item in markdown['items'])
     assert all(not item['source'].lower().endswith(('.md', '.markdown')) for item in other['items'])
-    for params in ({'sort': 'bad'}, {'order': 'invalid'}, {'sort': 'source; DROP TABLE tuai.rag_document'}, {'format': 'bad'}):
+    for params in ({'sort': 'bad'}, {'order': 'invalid'}, {'sort': 'source; DROP TABLE agentic.rag_document'}, {'format': 'bad'}):
         response = await client.get('/api/documents', params=params)
         assert response.status_code == 400
-    filtered = (await client.get('/api/documents', params={'query': 'code.py'})).json()
+    filtered = (await client.get('/api/documents', params={'query': 'code.py', 'mode': 'keyword'})).json()
     assert filtered['total'] == 1 and filtered['items'][0]['source'] == 'code.py'
     assert (await client.get('/api/documents/stats')).json()['total'] == 4
+
+
+async def test_document_list_defaults_to_semantic_ranking_and_paginates_unique_owned_documents(client, services, embeddings):
+    from agentic.identity import current_user
+
+    best = await services.upsert_document(doc('z.md', 'Synonymous topic without the literal query. ' * 8), 'alpha')
+    literal = await services.upsert_document(doc('a.py', 'queryterm appears literally'), 'alpha')
+    opposite = await services.upsert_document(doc('opposite.md', 'Different subject'), 'alpha')
+    stale = await services.upsert_document(doc('stale.md', 'Old embedding profile'), 'alpha')
+    async with services.store.db.data_connection() as conn:
+        await conn.execute("UPDATE agentic.rag_chunk SET embedding='[0,1,0]' WHERE document_id=%s", (best['documentId'],))
+        await conn.execute("UPDATE agentic.rag_chunk SET embedding='[1,0,0]' WHERE document_id=%s AND ordinal=0", (best['documentId'],))
+        await conn.execute("UPDATE agentic.rag_chunk SET embedding='[0.8,0.6,0]' WHERE document_id=%s", (literal['documentId'],))
+        await conn.execute("UPDATE agentic.rag_chunk SET embedding='[-1,0,0]' WHERE document_id=%s", (opposite['documentId'],))
+        await conn.execute("UPDATE agentic.rag_document SET embedding_profile='stale' WHERE id=%s", (stale['documentId'],))
+    other = await services.auth.create_user('other-reader', 'synthetic-password')
+    token = current_user.set(other)
+    try:
+        hidden = await services.upsert_document(doc('hidden.md', 'queryterm'), 'alpha')
+        async with services.store.db.data_connection() as conn:
+            await conn.execute("UPDATE agentic.rag_chunk SET embedding='[1,0,0]' WHERE document_id=%s", (hidden['documentId'],))
+    finally:
+        current_user.reset(token)
+
+    queries = []
+    async def query_vectors(texts):
+        queries.extend(texts)
+        return [[1, 0, 0] for _ in texts]
+    embeddings.embed = query_vectors
+    first = (await client.get('/api/documents', params={'query': 'queryterm', 'limit': 1})).json()
+    second = (await client.get('/api/documents', params={'query': 'queryterm', 'limit': 1, 'offset': 1})).json()
+    assert first['mode'] == second['mode'] == 'semantic'
+    assert first['total'] == second['total'] == 2
+    assert first['items'][0]['id'] == str(best['documentId'])
+    assert second['items'][0]['id'] == str(literal['documentId'])
+    assert first['items'][0]['score'] > second['items'][0]['score']
+    assert first['items'][0]['chunks'] > 1
+    page = (await client.get('/api/documents', params={'query': 'queryterm', 'offset': 2})).json()
+    assert page['total'] == 2 and not page['items']
+    filtered = (await client.get('/api/documents', params={'query': 'queryterm', 'format': 'other'})).json()
+    assert filtered['total'] == 1 and filtered['items'][0]['id'] == str(literal['documentId'])
+    ordered = (await client.get('/api/documents', params={'query': 'queryterm', 'sort': 'source', 'order': 'asc'})).json()
+    assert [d['id'] for d in ordered['items']] == [str(literal['documentId']), str(best['documentId'])]
+    assert queries == ['queryterm'] * 5
+    assert (await client.get('/api/documents', params={'query': 'x', 'mode': 'bad'})).status_code == 400
+    assert queries == ['queryterm'] * 5
+
+    embeddings.fail = True
+    async def unavailable(texts):
+        raise EmbeddingFailure('provider unavailable')
+    embeddings.embed = unavailable
+    failed = await client.get('/api/documents', params={'query': 'queryterm'})
+    assert failed.status_code == 503 and '语义检索' in failed.json()['message']
+    keyword = (await client.get('/api/documents', params={'query': 'queryterm', 'mode': 'keyword'})).json()
+    assert keyword['mode'] == 'keyword' and keyword['total'] == 1
+    assert keyword['items'][0]['id'] == str(literal['documentId'])
+    assert (await client.get('/api/documents')).json()['total'] == 4

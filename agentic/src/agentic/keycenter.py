@@ -110,7 +110,7 @@ class Keycenter:
                      array_to_string(tags, ' '))), lower(%s)) > 0)
                      AND (%s::text IS NULL OR kind=%s) AND (%s::text IS NULL OR %s=ANY(tags))"""
         params = (query, query, kind, kind, tag, tag)
-        async with self.db.connection() as conn:
+        async with self.db.data_connection() as conn:
             total = (await (await conn.execute('SELECT count(*) AS total FROM keycenter_entry ' + where, params)).fetchone())['total']
             rows = await (await conn.execute('SELECT ' + COLUMNS + ' FROM keycenter_entry ' + where +
                          ' ORDER BY updated_at DESC, id LIMIT %s OFFSET %s', (*params, limit, offset))).fetchall()
@@ -118,7 +118,7 @@ class Keycenter:
 
     async def get(self, identity: str):
         identity = entry_id(identity)
-        async with self.db.connection() as conn:
+        async with self.db.data_connection() as conn:
             row = await (await conn.execute('SELECT * FROM keycenter_entry WHERE id=%s', (identity,))).fetchone()
             if row is None:
                 raise VaultError('Credential not found', 404)
@@ -131,7 +131,7 @@ class Keycenter:
             raise BadInput('Unknown credential fields')
         updating = identity is not None
         identity = entry_id(identity) if updating else str(uuid4())
-        async with self.db.connection() as conn:
+        async with self.db.data_connection() as conn:
             if updating:
                 old = await (await conn.execute('SELECT * FROM keycenter_entry WHERE id=%s FOR UPDATE', (identity,))).fetchone()
                 if old is None:
@@ -152,7 +152,7 @@ class Keycenter:
 
     async def delete(self, identity: str):
         identity = entry_id(identity)
-        async with self.db.connection() as conn:
+        async with self.db.data_connection() as conn:
             row = await (await conn.execute('DELETE FROM keycenter_entry WHERE id=%s RETURNING id',
                                            (identity,))).fetchone()
             if not row:

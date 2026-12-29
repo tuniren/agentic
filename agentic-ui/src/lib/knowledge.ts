@@ -1,3 +1,4 @@
+import { authFetch } from './auth'
 export interface DocumentSummary {
   id: string
   source: string
@@ -5,6 +6,7 @@ export interface DocumentSummary {
   metadata: Record<string, unknown>
   chunks: number
   updatedAt: string
+  score?: number
 }
 
 export interface DocumentLines {
@@ -39,7 +41,7 @@ let connection: Promise<void> | undefined
 
 async function rpc<T>(method: string, params: unknown, signal?: AbortSignal): Promise<T> {
   const id = ++requestId
-  const response = await fetch('/mcp', {
+  const response = await authFetch('/mcp', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' },
     body: JSON.stringify({ jsonrpc: '2.0', id, method, params }),
@@ -53,10 +55,14 @@ async function rpc<T>(method: string, params: unknown, signal?: AbortSignal): Pr
   return payload.result
 }
 
+if (typeof window !== 'undefined') {
+  window.addEventListener('agentic:unauthorized', () => { connection = undefined })
+}
+
 async function connect() {
   connection ??= (async () => {
     await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'agentic-ui', version: '0.1.0' } })
-    const response = await fetch('/mcp', {
+    const response = await authFetch('/mcp', {
       method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' },
       body: JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }), signal: AbortSignal.timeout(25_000),
     })
@@ -77,7 +83,7 @@ async function call<T>(name: string, args: Record<string, unknown>, signal: Abor
 export interface DocumentPage { items: DocumentSummary[]; total: number; limit: number; offset: number }
 
 async function api<T>(path: string, params: Record<string, string>, signal: AbortSignal): Promise<T> {
-  const response = await fetch(`/api/${path}?${new URLSearchParams(params)}`, { signal: AbortSignal.any([signal, AbortSignal.timeout(25_000)]) })
+  const response = await authFetch(`/api/${path}?${new URLSearchParams(params)}`, { signal: AbortSignal.any([signal, AbortSignal.timeout(25_000)]) })
   if (!response.ok) {
     const error = await response.json().catch(() => ({})) as { message?: string }
     throw new Error(error.message || `知识库请求失败（HTTP ${response.status}）`)
@@ -85,7 +91,7 @@ async function api<T>(path: string, params: Record<string, string>, signal: Abor
   return response.json() as Promise<T>
 }
 
-export type DocumentSort = 'updatedAt' | 'title' | 'source' | 'chunks'
+export type DocumentSort = 'relevance' | 'updatedAt' | 'title' | 'source' | 'chunks'
 export type DocumentFormat = 'all' | 'markdown' | 'other'
 export type SortOrder = 'asc' | 'desc'
 export interface DocumentStats {
@@ -93,7 +99,7 @@ export interface DocumentStats {
 }
 export const getDocumentStats = (signal: AbortSignal) => api<DocumentStats>('documents/stats', {}, signal)
 export const listDocuments = (query: string, page: number, pageSize: number, sort: DocumentSort, order: SortOrder, format: DocumentFormat, signal: AbortSignal) =>
-  api<DocumentPage>('documents', { query, limit: String(pageSize), offset: String((page - 1) * pageSize), sort, order, format }, signal)
+  api<DocumentPage>('documents', { query, mode: 'semantic', limit: String(pageSize), offset: String((page - 1) * pageSize), sort, order, format }, signal)
 export const getDocumentSummary = (id: string, signal: AbortSignal) =>
   api<DocumentSummary>(`documents/${encodeURIComponent(id)}`, {}, signal)
 export const resolveDocument = (source: string, documentId: string, signal: AbortSignal) =>

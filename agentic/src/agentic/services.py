@@ -5,6 +5,7 @@ from .config import AppConfig
 from .embeddings import Embeddings
 from .store import Store
 from .keycenter import Keycenter
+from .auth import Auth
 
 
 class Services:
@@ -13,6 +14,7 @@ class Services:
         self.embeddings = embeddings
         self.config = config
         self.keycenter = Keycenter(store.db)
+        self.auth = Auth(store.db)
 
     async def namespaces(self) -> list[dict]:
         documents = await self.store.namespaces()
@@ -126,15 +128,22 @@ class Services:
         return {"namespace": scope or "", "query": query, "mode": mode, "hits": hits}
 
     async def browse(self, scope: str | None, query: str, limit: int, offset: int,
-                     sort: str = "updatedAt", order: str = "desc", format: str = "all") -> dict:
+                     sort: str | None = None, order: str = "desc", format: str = "all", mode: str = "semantic") -> dict:
         rules.pagination(scope, limit, offset)
         if rules.utf16len(query) > 1000 or "\0" in query:
             raise rules.BadInput("query must be at most 1000 characters and contain no NUL")
-        if sort not in {"updatedAt", "title", "source", "chunks"} or order not in {"asc", "desc"}:
+        if mode not in {"semantic", "keyword"}:
+            raise rules.BadInput("mode must be semantic or keyword")
+        query = query.strip()
+        sort = sort or ("relevance" if query and mode == "semantic" else "updatedAt")
+        if sort not in {"relevance", "updatedAt", "title", "source", "chunks"} or order not in {"asc", "desc"}:
             raise rules.BadInput("Unsupported document sort or order")
         if format not in {"all", "markdown", "other"}:
             raise rules.BadInput("Unsupported document format")
-        return await self.store.browse(scope, query.strip(), limit, offset, sort, order, format)
+        vector = (await self.embeddings.embed([query]))[0] if query and mode == "semantic" else None
+        result = await self.store.browse(scope, query, limit, offset, sort, order, format,
+                                         vector, self.embeddings.profile)
+        return dict(result, mode=mode)
 
     async def resolve(self, scope: str | None, source: str, current_id: str | None = None) -> dict:
         rules.namespace(scope)
