@@ -1,10 +1,9 @@
-import { memo, useEffect, useMemo } from 'react'
+import { memo, useEffect, useMemo, useState } from 'react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import rehypeHighlight from 'rehype-highlight'
 import type { Root } from 'hast'
-import { App, Button } from 'antd'
-import { CopyOutlined } from '@ant-design/icons'
+import Icon from './Icon'
 import { headingsFromTree } from '../lib/markdown'
 import type { Heading } from '../lib/markdown'
 
@@ -16,12 +15,12 @@ interface Props {
 }
 
 function CodeBlock({ children }: { children?: React.ReactNode }) {
-  const { message } = App.useApp()
+  const [status, setStatus] = useState('复制代码')
   return <div className="code-block">
-    <Button className="code-copy" size="small" type="text" icon={<CopyOutlined />} aria-label="复制代码" onClick={async (event) => {
+    <button className="icon-button code-copy" title={status} aria-label={status} onClick={async (event) => {
       const code = event.currentTarget.closest('.code-block')?.querySelector('code')?.textContent ?? ''
-      try { await navigator.clipboard.writeText(code); void message.success('代码已复制') } catch { void message.error('无法访问剪贴板，请手动复制') }
-    }} />
+      try { await navigator.clipboard.writeText(code); setStatus('已复制') } catch { setStatus('复制失败，请手动复制') }
+    }}><Icon name={status === '已复制' ? 'check' : 'copy'} /></button>
     <pre>{children}</pre>
   </div>
 }

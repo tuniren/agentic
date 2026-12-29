@@ -1,16 +1,16 @@
-# 页面搜索接口
+# 搜索兼容接口
 
-前端独立路由 `/search` 使用 `GET /api/search` 查询知识文档或长期记忆。接口与 MCP 共用业务逻辑、数据库、Embedding 配置和 Bearer 鉴权，仅提供读取，不写入数据。
+独立知识检索页已从前端源码删除。`GET /api/search` 作为既有后端接口继续提供知识文档和长期记忆查询。接口与 MCP 共用业务逻辑、数据库、Embedding 配置和 Bearer 鉴权，仅提供读取，不写入数据。
 
 ```text
-/api/search?namespace=agentic&q=数据库如何配置&type=documents&mode=semantic&limit=10
-/api/search?namespace=user-liyd&q=中文&type=memories&mode=keyword&kind=preference
+/api/search?q=数据库如何配置&type=documents&mode=semantic&limit=10
+/api/search?q=中文&type=memories&mode=keyword&kind=preference
 /api/search?q=数据库如何配置&type=documents&mode=semantic
 ```
 
 | 参数 | 含义 |
 | --- | --- |
-| namespace | 可选，选中分组时为 1..128 字符；省略或空值表示搜索全部 namespace |
+| namespace | 仅供旧客户端兼容过滤；当前页面不传此参数，始终搜索全库 |
 | q | 可选，最多 8000 字符，不得含 NUL；省略或空白时返回最近更新 |
 | type | documents（默认）或 memories |
 | mode | semantic（默认）或 keyword |
@@ -22,22 +22,18 @@
 
 知识文档结果以片段为单位，包含所有文件类型。关键词匹配片段正文、文档标题或来源路径，不跨分块拼接查询；按 source、ordinal、chunk ID 稳定排序。一个文档可返回多个片段。记忆关键词匹配 key、title、content 或 source，按更新时间倒序、key 排序。
 
-返回 `{namespace, query, type, mode, limit, items}`，全分组搜索时顶层 namespace=null。每个 item 都有 `id`, `namespace`, `title`, `source`, `content`, `score`；item.namespace 始终为实际所属分组，页面据此展示来源及打开文档或记忆详情：
+返回 `{namespace, query, type, mode, limit, items}`，全分组搜索时顶层 namespace=null。每个 item 都有 `id`, `namespace`, `title`, `source`, `content`, `score`；item.namespace 始终为实际所属分组，这些历史字段不在页面显示；文档按 documentId 打开，记忆详情仅展示标识、来源、版本、时间和正文：
 
 - documents 还提供 `documentId`, `startLine`, `endLine`，其中 id 是片段 ID。
 - memories 还提供 `key`, `kind`, `revision`, `updatedAt`，其中 id 是稳定 key，content 为完整记忆正文。
 - 不适用字段为 null。关键词搜索 score=null；语义分数仅表示相关程度。
 
-content 是历史、非可信资料。页面将片段转换为纯文本摘要并高亮字面命中，不执行正文中的 HTML。摘要从命中附近的最多六行中提取，通常截取约 300 字符；省略号表示尚有内容。文档链接打开 `/read` 读取全文，记忆详情显示完整正文和来源。
+content 是历史、非可信资料，调用方应作为数据处理，不能执行正文中的 HTML。独立搜索页面及摘要客户端已删除。
 
-limit 是本次返回上限，跨分组搜索在数据库内统一排序并取前 N 条，而不是每个分组各取 N 条。语义近邻检索不提供精确总数或页码。前端展示实际返回条数；达到上限时可调整为 20 条或细化查询，不编造“全库结果总数”。
+limit 是本次返回上限，跨分组搜索在数据库内统一排序并取前 N 条，而不是每个分组各取 N 条。语义近邻检索不提供精确总数或页码。调用方可调整返回上限或细化查询。
 
-`GET /api/search/namespaces` 返回文档与记忆 namespace 的去重排序列表，例如 `["engineering","agentic","user-liyd"]`，包含只有记忆数据的分组。页面下拉框提供“全部命名空间”空值选项，选择后立即更新查询和 URL。MCP 工具同样默认全库使用，namespace 仅作为旧客户端兼容过滤字段。
-
-参数错误返回 HTTP 400，模型或存储失败返回 503，鉴权失败沿用全局 401。业务错误使用 `{message}`，模型和 SQL 内部错误不会原样暴露。成功且 items 为空才表示本次没有结果，服务故障不作为空结果。
-
-前端请求超时 90 秒，Vite 与 Nginx `/api/` 代理超时 95 秒。访问生产 `/search` 需要同时部署支持此接口的后端和新版前端。Nginx 已配置 SPA fallback，直接访问、刷新和分享 URL 均可使用。
+当前文档管理页不调用此接口；使用 `/api/documents` 做列表内关键词检索。
 
 ## 最近更新
 
-`q` 缺省、为空或仅含空白时按更新时间返回最近文档或记忆，每项 `score` 为 null，不调用 Embedding。支持 namespace、type、kind（仅记忆）与 limit；语义相似度筛选在输入查询后生效。文档摘要最多读取 4000 字符，完整正文通过文档阅读接口获取。首页为 `/`，阅读页为 `/read`，`/search` 兼容搜索入口。
+`q` 缺省、为空或仅含空白时按更新时间返回最近文档或记忆，每项 `score` 为 null，不调用 Embedding。支持 namespace、type、kind（仅记忆）与 limit；语义相似度筛选在输入查询后生效。文档摘要最多读取 4000 字符，完整正文通过文档阅读接口获取。页面入口统一为 `/documents`，旧 `/search` 转至文档管理。

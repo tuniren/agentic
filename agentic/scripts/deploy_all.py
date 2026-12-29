@@ -114,7 +114,7 @@ def verify_endpoints(ui_url, backend_url, ui, values, namespace):
     if fetch(backend_url + "/health").get("status") != "UP":
         raise RuntimeError("Database health is not UP")
     index = (ui / "dist/index.html").read_bytes()
-    for route in ("/", "/read"):
+    for route in ("/", "/read", "/documents"):
         if fetch(ui_url + route, json_response=False) != index:
             raise RuntimeError("Served UI differs from this build: " + route)
     # Check the immutable JavaScript asset too, not just SPA fallback HTML.
@@ -168,6 +168,33 @@ def verify_endpoints(ui_url, backend_url, ui, values, namespace):
             if not isinstance(result.get("hits"), list) or len(result["hits"]) > 3:
                 raise RuntimeError("MCP global search validation failed: " + name)
     print("Verified MCP discovery, namespace-free schemas, global lists, reads and both search modes", flush=True)
+    stats = fetch(ui_url + "/api/documents/stats")
+    if any(not isinstance(stats.get(key), int) for key in ("total", "markdownDocuments", "otherDocuments", "totalChunks")):
+        raise RuntimeError("Document collection statistics validation failed")
+    if stats["total"] != stats["markdownDocuments"] + stats["otherDocuments"]:
+        raise RuntimeError("Document collection format counts do not add up")
+    for sort in ("title", "source", "updatedAt", "chunks"):
+        page = fetch(ui_url + "/api/documents?" + urllib.parse.urlencode({"limit": 2, "sort": sort, "order": "asc"}))
+        items = page.get("items", [])
+        if len(items) > 1 and items[0][sort] > items[1][sort]:
+            raise RuntimeError("Document server sorting failed: " + sort)
+    for document_format in ("markdown", "other"):
+        result = fetch(ui_url + "/api/documents?" + urllib.parse.urlencode({"format": document_format, "limit": 2}))
+        if any((item["source"].lower().endswith((".md", ".markdown"))) != (document_format == "markdown") for item in result["items"]):
+            raise RuntimeError("Sidebar document format filter failed")
+    library = fetch(ui_url + "/api/documents?limit=2")
+    if not isinstance(library.get("items"), list) or not isinstance(library.get("total"), int):
+        raise RuntimeError("Global reader pagination validation failed")
+    if library["items"]:
+        summary = library["items"][0]
+        resolved = fetch(ui_url + "/api/documents/" + summary["id"])
+        if resolved.get("id") != summary["id"]:
+            raise RuntimeError("Global document ID resolution failed")
+        adjacent = fetch(ui_url + "/api/documents/resolve?" + urllib.parse.urlencode({
+            "source": summary["source"], "documentId": summary["id"]}))
+        if adjacent.get("id") != summary["id"]:
+            raise RuntimeError("Reader relative-link resolution failed")
+    print("Verified collection statistics, document sorting, global pagination, ID reads and document-relative links", flush=True)
     namespaces = fetch(ui_url + "/api/namespaces")
     if not isinstance(namespaces, list):
         raise RuntimeError("Namespace proxy validation failed")

@@ -2,9 +2,9 @@
 
 前后端统一发布入口为 `python ../agentic/scripts/deploy_all.py`（从本前端目录运行），后续改完默认直接执行此脚本。它完成两端构建、单元测试、镜像推送、滚动更新、真实搜索与浏览器验证。详细参数和发布记录见后端 `docs/full-deployment.md`；下文是单独前端发布的底层流程。
 
-2026-11-24 已通过统一脚本发布新版搜索页：<http://192.168.6.162:30882/search>。后端同步升级，MCP 十个工具、真实语义/关键词查询和 12 项线上浏览器测试通过。最新镜像与验证结果以 后端 `.tools/deployment-latest.json` 为准。
+当前入口为 <http://192.168.6.162:30882/documents>，最新镜像与验证结果以 后端 `.tools/deployment-latest.json` 为准。
 
-2026-11-23 已发布到 **<http://192.168.6.162:30882>**。知识库默认分组是 `tuai`，已从 Windows 浏览器和 6.177 验证网页、Markdown 读取及 MCP 代理。现有 MCP 地址 `http://192.168.6.162:30881/mcp` 继续可用。
+2026-11-23 已发布到 **<http://192.168.6.162:30882>**。已从 Windows 浏览器和 6.177 验证网页、Markdown 读取及 MCP 代理。现有 MCP 地址 `http://192.168.6.162:30881/mcp` 继续可用。
 
 ## 两步发布
 
@@ -44,7 +44,7 @@ Windows 上执行 `npm ci` 前先停止本项目的 Vite 开发服务，避免�
 namespace: agentic
 Deployment: agentic
 └── 同一个 Pod
-    ├── agentic       :8080  原有 Scala MCP 服务
+    ├── agentic       :8080  Python MCP 服务
     └── agentic-ui    :8081  Nginx 静态站点
                           /mcp、/api/ → http://127.0.0.1:8080
 
@@ -66,7 +66,7 @@ Nginx 使用 UID/GID 10001，根文件系统只读，`/tmp` 为独立 emptyDir�
 同源 MCP：http://192.168.6.162:30882/mcp
 ```
 
-“允许所有 IP”指服务和节点规则不限来源；访问方仍需有到 `192.168.6.162` 的网络路由。页面和当前 MCP 均公开访问，不设登录、Token 验证或 namespace 白名单。顶栏下拉框从 `/api/namespaces` 加载全部分组和文档数，无需手写名称。左侧调用 `/api/documents` 分页和检索标题、路径、正文；仅含非 Markdown 文档的分组也列出，阅读列表显示空状态。
+“允许所有 IP”指服务和节点规则不限来源；访问方仍需有到 `192.168.6.162` 的网络路由。管理页面统一使用全库数据，不提供 namespace 选择、筛选或标签。管理页左侧仅有“文档统计”和“文档列表”两个子菜单：统计页调用 `/api/documents/stats` 展示全库概况；默认列表页通过 `/api/documents` 分页、排序并检索标题、路径、正文，使用浏览器页面滚动；正文按文档 ID 读取，相对链接通过当前文档上下文解析。
 
 需要其他 NodePort 时：
 
@@ -85,7 +85,7 @@ kubectl -n agentic logs deployment/agentic -c agentic --tail=50
 kubectl -n agentic rollout status deployment/agentic --timeout=50s
 ```
 
-agentic Pod 应显示 **2/2 Running**。本次验证包括五项读取单元测试、六项针对线上页面的浏览器测试（真实阅读、手机、错误重试、模拟 namespace 选择、模拟 25 份文档分页/跨页检索、紧凑布局）。从 6.177 验证 Nginx 后的真实 namespace 统计与分页检索，后端验证真实 PostgreSQL 的分页边界和文档定位。测试不写入线上知识库。
+agentic Pod 应显示 **2/2 Running**。验证包含全库统计、全格式分页与排序、文档详情、旧链接、PC 宽屏布局、统计/列表菜单切换与页面滚动，完整单测和浏览器检查由统一部署脚本执行。测试不写入线上知识库。
 
 复现线上测试：
 

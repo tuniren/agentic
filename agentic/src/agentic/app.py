@@ -64,9 +64,12 @@ async def respond(action, search: bool = False):
     try:
         return JSONResponse(jsonable_encoder(await action()))
     except BadInput as exc:
-        return JSONResponse({"message": str(exc)}, status_code=400)
+        detail = str(exc)
+        if "Ambiguous document source" in detail:
+            detail = "存在多个同路径文档，请从文档列表或搜索结果打开。"
+        return JSONResponse({"message": detail}, status_code=400)
     except MissingDocument:
-        return JSONResponse({"message": "Document not found in this namespace"}, status_code=404)
+        return JSONResponse({"message": "文档不存在或已被删除。"}, status_code=404)
     except EmbeddingFailure:
         return JSONResponse({"message": "语义检索服务暂时不可用，请重试或切换关键词搜索。" if search else "Knowledge library unavailable"}, status_code=503)
     except Exception:
@@ -121,23 +124,26 @@ def create_app(config: AppConfig | None = None, services: Services | None = None
     async def documents(request: Request):
         async def action():
             p = request.query_params
-            return await request.app.state.services.browse(p.get("namespace", ""), p.get("query", ""),
-                                                          integer(request, "limit", 20), integer(request, "offset", 0))
+            return await request.app.state.services.browse(p.get("namespace") or None, p.get("query", ""),
+                                                          integer(request, "limit", 20), integer(request, "offset", 0),
+                                                          p.get("sort", "updatedAt"), p.get("order", "desc"), p.get("format", "all"))
         return await respond(action)
+
+    @app.get("/api/documents/stats")
+    async def document_stats(request: Request):
+        return await respond(request.app.state.services.store.document_stats)
 
     @app.get("/api/documents/resolve")
     async def resolve(request: Request):
         async def action():
             p = request.query_params
-            return await request.app.state.services.resolve(p.get("namespace", ""), p.get("source", ""))
+            return await request.app.state.services.resolve(p.get("namespace") or None, p.get("source", ""), p.get("documentId"))
         return await respond(action)
 
     @app.get("/api/documents/{doc_id}")
     async def get_document(doc_id: str, request: Request):
         async def action():
-            from .domain import text
-            scope = request.query_params.get("namespace", "")
-            text(scope, 128, "namespace")
+            scope = request.query_params.get("namespace") or None
             result = await request.app.state.services.get_document(scope, document_id(doc_id))
             return result["summary"]
         return await respond(action)

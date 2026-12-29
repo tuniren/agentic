@@ -1,6 +1,5 @@
 export interface DocumentSummary {
   id: string
-  namespace: string
   source: string
   title: string
   metadata: Record<string, unknown>
@@ -75,7 +74,6 @@ async function call<T>(name: string, args: Record<string, unknown>, signal: Abor
   try { return JSON.parse(text) as T } catch { throw new Error('知识库返回的数据格式不正确。') }
 }
 
-export interface NamespaceSummary { namespace: string; documents: number; markdownDocuments: number }
 export interface DocumentPage { items: DocumentSummary[]; total: number; limit: number; offset: number }
 
 async function api<T>(path: string, params: Record<string, string>, signal: AbortSignal): Promise<T> {
@@ -87,13 +85,19 @@ async function api<T>(path: string, params: Record<string, string>, signal: Abor
   return response.json() as Promise<T>
 }
 
-export const listNamespaces = (signal: AbortSignal) => api<NamespaceSummary[]>('namespaces', {}, signal)
-export const listDocuments = (namespace: string, query: string, page: number, pageSize: number, signal: AbortSignal) =>
-  api<DocumentPage>('documents', { namespace, query, limit: String(pageSize), offset: String((page - 1) * pageSize) }, signal)
-export const getDocumentSummary = (namespace: string, id: string, signal: AbortSignal) =>
-  api<DocumentSummary>(`documents/${encodeURIComponent(id)}`, { namespace }, signal)
-export const resolveDocument = (namespace: string, source: string, signal: AbortSignal) =>
-  api<DocumentSummary>('documents/resolve', { namespace, source }, signal)
+export type DocumentSort = 'updatedAt' | 'title' | 'source' | 'chunks'
+export type DocumentFormat = 'all' | 'markdown' | 'other'
+export type SortOrder = 'asc' | 'desc'
+export interface DocumentStats {
+  total: number; markdownDocuments: number; otherDocuments: number; totalChunks: number; lastUpdatedAt: string | null
+}
+export const getDocumentStats = (signal: AbortSignal) => api<DocumentStats>('documents/stats', {}, signal)
+export const listDocuments = (query: string, page: number, pageSize: number, sort: DocumentSort, order: SortOrder, format: DocumentFormat, signal: AbortSignal) =>
+  api<DocumentPage>('documents', { query, limit: String(pageSize), offset: String((page - 1) * pageSize), sort, order, format }, signal)
+export const getDocumentSummary = (id: string, signal: AbortSignal) =>
+  api<DocumentSummary>(`documents/${encodeURIComponent(id)}`, {}, signal)
+export const resolveDocument = (source: string, documentId: string, signal: AbortSignal) =>
+  api<DocumentSummary>('documents/resolve', { source, documentId }, signal)
 
 export type ReadLines = (startLine: number, endLine: number) => Promise<DocumentLines>
 
@@ -122,8 +126,8 @@ export async function collectDocument(read: ReadLines, signal: AbortSignal, onPr
   return { content: parts.join('\n'), totalLines: total }
 }
 
-export function readDocument(namespace: string, documentId: string, signal: AbortSignal, onProgress?: (read: number, total: number) => void) {
-  return collectDocument((startLine, endLine) => call<DocumentLines>('kb_read_document', { namespace, documentId, startLine, endLine }, signal), signal, onProgress)
+export function readDocument(documentId: string, signal: AbortSignal, onProgress?: (read: number, total: number) => void) {
+  return collectDocument((startLine, endLine) => call<DocumentLines>('kb_read_document', { documentId, startLine, endLine }, signal), signal, onProgress)
 }
 
 export function errorMessage(error: unknown): string {

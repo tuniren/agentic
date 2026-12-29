@@ -54,14 +54,14 @@ async def test_document_lifecycle_global_reads_search_paging_and_rollback(servic
         await services.get_document(None, str(a["documentId"]))
 
 
-async def test_library_browse_markdown_literal_query_counts_resolve_and_recent(services):
+async def test_library_browse_all_formats_literal_query_counts_resolve_and_recent(services):
     for source in ("docs/z.MD", "README.md", "b.markdown", "code.py"):
         await services.upsert_document(doc(source, "literal %_ 中文"), "alpha")
     await services.upsert_document(doc("other.md", "other"), "beta")
     namespaces = await services.store.namespaces()
     assert namespaces[0] == {"namespace": "alpha", "documents": 4, "markdownDocuments": 3}
-    page = await services.browse("alpha", " %_ ", 2, 0)
-    assert page["total"] == 3
+    page = await services.browse("alpha", " %_ ", 2, 0, "source", "asc")
+    assert page["total"] == 4
     assert page["items"][0]["source"] == "README.md"
     assert len(page["items"]) == 2
     assert (await services.browse("alpha", "does-not-exist", 20, 0))["total"] == 0
@@ -198,3 +198,60 @@ async def test_read_line_limits_and_truncation(services):
     for start, end in ((0, 1), (3, 4), (1, 201), (2, 1)):
         with pytest.raises(BadInput):
             await services.read_lines(None, str(created["documentId"]), start, end)
+
+
+async def test_unified_reader_pages_and_follows_links_without_scope(client, services):
+    alpha = await services.upsert_document(doc('docs/README.md', '[next](next.md)'), 'alpha')
+    beta = await services.upsert_document(doc('docs/README.md', 'other README'), 'beta')
+    target = await services.upsert_document(doc('docs/next.md', 'correct relative target'), 'alpha')
+    await services.upsert_document(doc('docs/next.md', 'other target'), 'beta')
+    unique = await services.upsert_document(doc('unique.md', 'global unique target'), 'beta')
+    await services.upsert_document(doc('code.py', 'not markdown'), 'alpha')
+    response = await client.get('/api/documents', params={'limit': 2, 'sort': 'source', 'order': 'asc'})
+    assert response.status_code == 200
+    result = response.json()
+    assert result['total'] == 6
+    assert {item['source'] for item in result['items']} == {'code.py', 'docs/README.md'}
+    response = await client.get('/api/documents', params={'offset': 2, 'limit': 2})
+    assert response.json()['total'] == 6 and len(response.json()['items']) == 2
+    response = await client.get('/api/documents', params={'query': 'other target'})
+    assert response.json()['total'] == 1
+    response = await client.get('/api/documents/' + str(beta['documentId']))
+    assert response.status_code == 200 and response.json()['id'] == str(beta['documentId'])
+    response = await client.get('/api/documents/resolve', params={'source': 'docs/next.md', 'documentId': str(alpha['documentId'])})
+    assert response.json()['id'] == str(target['documentId'])
+    response = await client.get('/api/documents/resolve', params={'source': 'unique.md', 'documentId': str(alpha['documentId'])})
+    assert response.json()['id'] == str(unique['documentId'])
+    response = await client.get('/api/documents/resolve', params={'source': 'docs/next.md'})
+    assert response.status_code == 400
+    assert 'namespace' not in response.text and '多个同路径文档' in response.json()['message']
+    response = await client.get('/api/documents/00000000-0000-0000-0000-000000000000')
+    assert response.status_code == 404 and 'namespace' not in response.text
+
+
+async def test_document_management_stats_all_formats_sorting_and_validation(client, services):
+    empty = (await client.get('/api/documents/stats')).json()
+    assert empty == {"total": 0, "markdownDocuments": 0, "otherDocuments": 0, "totalChunks": 0, "lastUpdatedAt": None}
+    for source, scope in (("a.md", "alpha"), ("b.MARKDOWN", "beta"), ("code.py", "alpha"), ("notes.txt", "beta")):
+        await services.upsert_document(doc(source, "indexed content"), scope)
+    result = (await client.get('/api/documents/stats')).json()
+    assert result['total'] == 4 and result['markdownDocuments'] == 2 and result['otherDocuments'] == 2
+    assert result['totalChunks'] == 4 and result['lastUpdatedAt']
+    assert 'namespace' not in result
+    for sort in ('source', 'title', 'updatedAt', 'chunks'):
+        ascending = (await client.get('/api/documents', params={'sort': sort, 'order': 'asc'})).json()['items']
+        descending = (await client.get('/api/documents', params={'sort': sort, 'order': 'desc'})).json()['items']
+        assert [item[sort] for item in ascending] == sorted(item[sort] for item in ascending)
+        assert [item[sort] for item in descending] == sorted((item[sort] for item in descending), reverse=True)
+    assert len({item['id'] for item in ascending}) == 4
+    markdown = (await client.get('/api/documents', params={'format': 'markdown'})).json()
+    other = (await client.get('/api/documents', params={'format': 'other'})).json()
+    assert markdown['total'] == 2 and other['total'] == 2
+    assert all(item['source'].lower().endswith(('.md', '.markdown')) for item in markdown['items'])
+    assert all(not item['source'].lower().endswith(('.md', '.markdown')) for item in other['items'])
+    for params in ({'sort': 'bad'}, {'order': 'invalid'}, {'sort': 'source; DROP TABLE tuai.rag_document'}, {'format': 'bad'}):
+        response = await client.get('/api/documents', params=params)
+        assert response.status_code == 400
+    filtered = (await client.get('/api/documents', params={'query': 'code.py'})).json()
+    assert filtered['total'] == 1 and filtered['items'][0]['source'] == 'code.py'
+    assert (await client.get('/api/documents/stats')).json()['total'] == 4

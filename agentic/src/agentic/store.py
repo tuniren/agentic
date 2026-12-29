@@ -70,18 +70,32 @@ class Store:
         return [document(row) for row in await self.rows("SELECT " + DOC_COLUMNS + ", left(d.content,4000) AS content "
             "FROM tuai.rag_document d WHERE TRUE" + clause + " ORDER BY d.updated_at DESC, d.id LIMIT %s", values + [limit])]
 
-    async def browse(self, namespace: str, query: str, limit: int, offset: int) -> dict:
-        base = """ FROM tuai.rag_document d WHERE d.namespace=%s
-            AND (lower(d.source) LIKE '%%.md' OR lower(d.source) LIKE '%%.markdown')
+    async def document_stats(self) -> dict:
+        rows = await self.rows("""SELECT count(*) AS total,
+            count(*) FILTER (WHERE lower(source) LIKE '%%.md' OR lower(source) LIKE '%%.markdown') AS "markdownDocuments",
+            count(*) FILTER (WHERE NOT (lower(source) LIKE '%%.md' OR lower(source) LIKE '%%.markdown')) AS "otherDocuments",
+            (SELECT count(*) FROM tuai.rag_chunk) AS "totalChunks", max(updated_at) AS "lastUpdatedAt"
+            FROM tuai.rag_document""")
+        return rows[0]
+
+    async def browse(self, namespace: str | None, query: str, limit: int, offset: int,
+                     sort: str = "updatedAt", order: str = "desc", format: str = "all") -> dict:
+        clause, scope_values = self.scope(namespace, "d.namespace")
+        markdown = "(lower(d.source) LIKE '%%.md' OR lower(d.source) LIKE '%%.markdown')"
+        format_clause = {"all": "", "markdown": " AND " + markdown, "other": " AND NOT " + markdown}[format]
+        base = " FROM tuai.rag_document d WHERE TRUE" + clause + format_clause + """
             AND (%s='' OR strpos(lower(d.title),lower(%s))>0 OR strpos(lower(d.source),lower(%s))>0
                  OR strpos(lower(d.content),lower(%s))>0)"""
-        values = [namespace, query, query, query, query]
+        values = scope_values + [query, query, query, query]
+        # Only fixed SQL expressions can enter the ORDER BY clause.
+        column = {"updatedAt": "d.updated_at", "title": 'd.title COLLATE "C"',
+                  "source": 'd.source COLLATE "C"', "chunks": "chunks"}[sort]
+        direction = {"asc": "ASC", "desc": "DESC"}[order]
         async with self.db.connection() as conn:
             await conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
             total = (await (await conn.execute("SELECT count(*) AS total" + base, values)).fetchone())["total"]
-            rows = await (await conn.execute("SELECT " + DOC_COLUMNS + base + """ ORDER BY
-                CASE WHEN lower(d.source)='readme.md' OR lower(d.source) LIKE '%%/readme.md' THEN 0 ELSE 1 END,
-                d.source COLLATE "C", d.id LIMIT %s OFFSET %s""", values + [limit, offset])).fetchall()
+            rows = await (await conn.execute("SELECT " + DOC_COLUMNS + base +
+                f" ORDER BY {column} {direction}, d.id LIMIT %s OFFSET %s", values + [limit, offset])).fetchall()
         return {"items": rows, "total": total, "limit": limit, "offset": offset}
 
     async def replace_document(self, request: dict, content_hash: str, model: str, profile: str, chunks, vectors) -> str:

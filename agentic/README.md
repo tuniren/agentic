@@ -93,7 +93,7 @@ http://127.0.0.1:8080/mcp
 
 需要局域网访问时可设置 `SERVER_ADDRESS=0.0.0.0` 和 `AGENTIC_API_KEY`；客户端发送 `Authorization: Bearer <key>`。客户端配置示例见 [mcp.toml.example](docs/mcp.toml.example)。无 key 时适合单机开发。
 
-`GET /health` 检查数据库可用性，可用返回 200，否则 503。知识库 MCP 通过 `POST /mcp` 提供；阅读界面使用 `GET /api/namespaces` 统计全部分组、`GET /api/documents` 分页检索文档，见 [阅读接口](docs/library-api.md)。
+`GET /health` 检查数据库可用性，可用返回 200，否则 503。知识库 MCP 通过 `POST /mcp` 提供；阅读界面使用 `GET /api/documents` 全库分页检索文档，不显示或选择 namespace，见 [阅读接口](docs/library-api.md)。
 
 MCP 使用无会话 Streamable HTTP，响应为 JSON，不提供 SSE 事件流。通知返回 202，GET / DELETE `/mcp` 返回 405。POST 需发送 `Content-Type: application/json` 和同时包含 `application/json`、`text/event-stream` 的 Accept。
 

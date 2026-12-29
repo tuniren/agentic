@@ -29,7 +29,6 @@ export default defineConfig(({ mode }) => {
         output: {
           manualChunks(id) {
             if (/node_modules\/(react|react-dom|scheduler)\//.test(id)) return 'react'
-            if (/node_modules\/(antd|@ant-design|@rc-component|rc-[^/]+)\//.test(id)) return 'antd'
             if (id.includes('node_modules') && /react-markdown|remark-|rehype-|highlight.js|micromark|mdast|hast|unist/.test(id)) return 'markdown'
           },
         },

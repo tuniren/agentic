@@ -123,16 +123,26 @@ class Services:
         hits = await self.store.search_memories(scope, query, kind, top_k, min_score, vector, self.embeddings.profile)
         return {"namespace": scope or "", "query": query, "mode": mode, "hits": hits}
 
-    async def browse(self, scope: str, query: str, limit: int, offset: int) -> dict:
-        rules.text(scope, 128, "namespace")
+    async def browse(self, scope: str | None, query: str, limit: int, offset: int,
+                     sort: str = "updatedAt", order: str = "desc", format: str = "all") -> dict:
         rules.pagination(scope, limit, offset)
         if rules.utf16len(query) > 1000 or "\0" in query:
             raise rules.BadInput("query must be at most 1000 characters and contain no NUL")
-        return await self.store.browse(scope, query.strip(), limit, offset)
+        if sort not in {"updatedAt", "title", "source", "chunks"} or order not in {"asc", "desc"}:
+            raise rules.BadInput("Unsupported document sort or order")
+        if format not in {"all", "markdown", "other"}:
+            raise rules.BadInput("Unsupported document format")
+        return await self.store.browse(scope, query.strip(), limit, offset, sort, order, format)
 
-    async def resolve(self, scope: str, source: str) -> dict:
-        rules.text(scope, 128, "namespace")
+    async def resolve(self, scope: str | None, source: str, current_id: str | None = None) -> dict:
+        rules.namespace(scope)
         rules.text(source, 1024, "source")
+        # Resolve relative links beside their document without exposing legacy grouping to the UI.
+        if current_id is not None:
+            current = await self.get_document(None, document_id(current_id))
+            local = await self.store.resolve(current["summary"]["namespace"], source)
+            if local is not None:
+                return local
         result = await self.store.resolve(scope, source)
         if result is None:
             raise rules.MissingDocument()
