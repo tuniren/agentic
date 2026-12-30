@@ -119,7 +119,7 @@ def deploy(args):
                 path.write_text(response.stdout)
                 path.chmod(0o600)
         apply(next(r for r in resources if r["kind"] == "Namespace"))
-        secret_keys = {"DB_PASSWORD", "EMBEDDING_API_KEY", "AGENTIC_API_KEY"}
+        secret_keys = {"DB_PASSWORD", "EMBEDDING_API_KEY", "AGENTIC_API_KEY", "PROFILE_API_KEY"}
         apply({"apiVersion": "v1", "kind": "ConfigMap", "metadata": {"name": "agentic-config", "namespace": "agentic"},
                "data": {k: v for k, v in settings.items() if k not in secret_keys}})
         apply({"apiVersion": "v1", "kind": "Secret", "type": "Opaque",

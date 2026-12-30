@@ -11,7 +11,7 @@ from .services import Services, document_id
 
 VERSIONS = {"2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25"}
 KEYCENTER_TOOLS = json.loads(files('agentic').joinpath('keycenter_tools.json').read_text())
-TOOLS = json.loads(files("agentic").joinpath("tools.json").read_text()) + KEYCENTER_TOOLS
+TOOLS = json.loads(files("agentic").joinpath("tools.json").read_text()) + KEYCENTER_TOOLS + json.loads(files("agentic").joinpath("profile_tools.json").read_text())
 INSTRUCTIONS = files("agentic").joinpath("instructions.txt").read_text().strip()
 SCHEMAS = {tool["name"]: tool["inputSchema"] for tool in TOOLS}
 VAULT_INSTRUCTIONS = ('Keycenter is a convenient store for private login information used by Codex. '
@@ -58,6 +58,29 @@ async def call_tool(services: Services, name: str, args: dict) -> dict | list:
             return await vault.upsert(args['entry'], args.get('entryId'))
         if name == 'keycenter_delete':
             return await vault.delete(args['entryId'])
+    if name.startswith('profile_') or name == 'context_bootstrap':
+        if next(jsonschema.Draft202012Validator(schema).iter_errors(args), None):
+            raise BadInput('Invalid profile arguments')
+        profile = services.profile
+        if name == 'context_bootstrap':
+            return await profile.bootstrap(args['task'], args.get('project'), args.get('maxChars', 6000))
+        if name == 'profile_list':
+            return await profile.list(args.get('query', ''), args.get('category'), args.get('status'),
+                                      args.get('limit', 20), args.get('offset', 0))
+        if name == 'profile_read':
+            return await profile.read(args['id'])
+        if name == 'profile_upsert':
+            return await profile.put({k: v for k, v in args.items() if k != 'id'}, args.get('id'))
+        if name == 'profile_forget':
+            return await profile.forget(args['id'], args['expectedRevision'], args.get('preventRelearning', True))
+        if name == 'profile_distill':
+            return await profile.enqueue(args.get('enabled'))
+        if name == 'profile_state':
+            return await profile.state()
+        if name == 'profile_suppressions':
+            return await profile.suppressions()
+        if name == 'profile_unsuppress':
+            return await profile.unsuppress(args['suppressionId'])
     scope = args.get("namespace")
     namespace(scope)
     limit, offset = args.get("limit", 20), args.get("offset", 0)

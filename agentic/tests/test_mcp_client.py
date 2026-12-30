@@ -32,7 +32,7 @@ async def test_official_client_calls_all_tools(services, config):
                 initialized = await session.initialize()
                 assert initialized.serverInfo.name == "agentic-knowledge-base"
                 await session.send_ping()
-                assert len((await session.list_tools()).tools) == 15
+                assert len((await session.list_tools()).tools) == 24
 
                 async def call(name, args):
                     result = await session.call_tool(name, args)

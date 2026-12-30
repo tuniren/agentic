@@ -2,6 +2,7 @@ import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import Icon from './components/Icon'
 import Keycenter from './components/Keycenter'
+import Profile from './components/Profile'
 import DocumentDialog from './components/DocumentDialog'
 import MarkdownReader from './components/MarkdownReader'
 import { errorMessage, getDocumentStats, getDocumentSummary, listDocuments, readDocument, resolveDocument } from './lib/knowledge'
@@ -9,7 +10,7 @@ import type { DocumentSort, DocumentStats, DocumentSummary, FullDocument, SortOr
 import { hashForHeading, resolveDocumentLink } from './lib/markdown'
 import type { Heading } from './lib/markdown'
 
-type Location = { id?: string; view: 'stats' | 'list' | 'keycenter'; page: number; pageSize: number; query: string; sort: DocumentSort; order: SortOrder }
+type Location = { id?: string; view: 'stats' | 'list' | 'keycenter' | 'profile'; page: number; pageSize: number; query: string; sort: DocumentSort; order: SortOrder }
 type Library = { items: DocumentSummary[]; total: number; loading: boolean; error?: string }
 type Reading = { id?: string; loading: boolean; document?: FullDocument; error?: string; progress?: string }
 
@@ -23,7 +24,7 @@ function locationFromUrl(): Location {
   }
   window.history.replaceState(null, '', url)
   const params = url.searchParams
-  return { id: params.get('document') || undefined, page: Math.max(1, Number(params.get('page')) || 1), pageSize: [10, 20, 50].includes(Number(params.get('size'))) ? Number(params.get('size')) : 20, query: params.get('query') || '', view: url.pathname === '/keycenter' ? 'keycenter' : params.get('document') || params.get('view') !== 'stats' ? 'list' : 'stats', sort: (['relevance', 'updatedAt', 'title', 'source', 'chunks'].includes(params.get('sort') || '') ? params.get('sort') : params.get('query') ? 'relevance' : 'updatedAt') as DocumentSort, order: params.get('order') === 'asc' ? 'asc' : 'desc' }
+  return { id: params.get('document') || undefined, page: Math.max(1, Number(params.get('page')) || 1), pageSize: [10, 20, 50].includes(Number(params.get('size'))) ? Number(params.get('size')) : 20, query: params.get('query') || '', view: url.pathname === '/profile' ? 'profile' : url.pathname === '/keycenter' ? 'keycenter' : params.get('document') || params.get('view') !== 'stats' ? 'list' : 'stats', sort: (['relevance', 'updatedAt', 'title', 'source', 'chunks'].includes(params.get('sort') || '') ? params.get('sort') : params.get('query') ? 'relevance' : 'updatedAt') as DocumentSort, order: params.get('order') === 'asc' ? 'asc' : 'desc' }
 }
 
 const dateFormatter = new Intl.DateTimeFormat('zh-CN', { month: 'long', day: 'numeric', year: 'numeric' })
@@ -52,7 +53,7 @@ export default function App({ account }: { account: ReactNode }) {
 
   const navigate = useCallback((next: Location, replace = false) => {
     const url = new URL(window.location.href)
-    url.pathname = next.view === 'keycenter' ? '/keycenter' : '/documents'
+    url.pathname = next.view === 'profile' ? '/profile' : next.view === 'keycenter' ? '/keycenter' : '/documents'
     url.search = new URLSearchParams({ page: String(next.page), size: String(next.pageSize), sort: next.sort, order: next.order, view: next.view, ...(next.query ? { query: next.query } : {}), ...(next.id ? { document: next.id } : {}) }).toString()
     url.hash = ''
     window.history[replace ? 'replaceState' : 'pushState'](null, '', url)
@@ -124,7 +125,7 @@ export default function App({ account }: { account: ReactNode }) {
   }, [selectedId, revision])
 
   useEffect(() => { reader.current?.closest('.document-dialog')?.scrollTo({ top: 0 }) }, [selectedId, mode])
-  useEffect(() => { document.title = selected ? `${selected.title} · 文档管理 · agentic` : `${location.view === 'stats' ? '文档统计' : '文档列表'} · agentic` }, [selected, location.view])
+  useEffect(() => { document.title = selected ? `${selected.title} · 文档管理 · agentic` : `${location.view === 'profile' ? '用户画像' : location.view === 'keycenter' ? 'Keycenter' : location.view === 'stats' ? '文档统计' : '文档列表'} · agentic` }, [selected, location.view])
 
   const jumpTo = useCallback((id: string) => { document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }, [])
   useEffect(() => {
@@ -183,7 +184,7 @@ export default function App({ account }: { account: ReactNode }) {
   const pages = Math.max(1, Math.ceil(total / location.pageSize))
   const pageNumbers = [...new Set([1, location.page - 1, location.page, location.page + 1, pages])].filter((page) => page >= 1 && page <= pages).sort((a, b) => a - b)
   const sortBy = (sort: DocumentSort) => navigate({ ...location, id: undefined, page: 1, sort, order: location.sort === sort && location.order === 'asc' ? 'desc' : 'asc' })
-  const changeView = (view: 'stats' | 'list' | 'keycenter') => navigate({ ...location, view, id: undefined })
+  const changeView = (view: 'stats' | 'list' | 'keycenter' | 'profile') => navigate({ ...location, view, id: undefined })
   const refreshing = location.view === 'list' ? loadingList : !stats.data && !stats.error
   const refreshButton = <button className="icon-button" title="刷新" aria-label="刷新" onClick={() => setRevision((value) => value + 1)} disabled={refreshing}><Icon name="refresh" className={refreshing ? 'spinning' : ''} /></button>
   const headers: { label: string; sort?: DocumentSort }[] = [{ label: '文档名称', sort: 'title' }, { label: '来源路径', sort: 'source' }, { label: '格式' }, { label: '知识片段', sort: 'chunks' }, { label: '更新时间', sort: 'updatedAt' }, { label: '操作' }]
@@ -198,13 +199,14 @@ export default function App({ account }: { account: ReactNode }) {
             {([{ key: 'stats', icon: 'chart', label: '文档统计' }, { key: 'list', icon: 'file', label: '文档列表' }] as const).map((item) => <button key={item.key} role="menuitem" aria-label={item.label} aria-current={location.view === item.key ? 'page' : undefined} className={`nav-item${location.view === item.key ? ' selected' : ''}`} title={item.label} onClick={() => changeView(item.key)}><Icon name={item.icon} /><span className="nav-label">{item.label}</span></button>)}
           </div>}
           <button role="menuitem" aria-label="Keycenter" aria-current={location.view === 'keycenter' ? 'page' : undefined} className={`nav-item${location.view === 'keycenter' ? ' selected' : ''}`} title="Keycenter" onClick={() => changeView('keycenter')}><Icon name="key" /><span className="nav-label">Keycenter</span></button>
+          <button role="menuitem" aria-label="用户画像" aria-current={location.view === 'profile' ? 'page' : undefined} className={`nav-item${location.view === 'profile' ? ' selected' : ''}`} title="用户画像" onClick={() => changeView('profile')}><Icon name="user" /><span className="nav-label">用户画像</span></button>
         </nav>
         {account}
       </div>
     </aside>
     <div className="management-main">
-      <main className="management-content" aria-label={location.view === 'keycenter' ? 'Keycenter' : location.view === 'stats' ? '文档统计' : '文档列表'}>
-        {location.view === 'keycenter' ? <Keycenter /> : location.view === 'stats' ? <>
+      <main className="management-content" aria-label={location.view === 'profile' ? '用户画像' : location.view === 'keycenter' ? 'Keycenter' : location.view === 'stats' ? '文档统计' : '文档列表'}>
+        {location.view === 'profile' ? <Profile /> : location.view === 'keycenter' ? <Keycenter /> : location.view === 'stats' ? <>
           <div className="statistics-tools">{refreshButton}</div>
           {stats.error && <div className="error-panel" role="alert"><strong>收录概况暂时无法加载</strong><p>{stats.error}</p><button onClick={() => setRevision((value) => value + 1)}>重试</button></div>}
           <div className="overview-cards">{[

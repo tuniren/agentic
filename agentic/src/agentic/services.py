@@ -6,6 +6,7 @@ from .embeddings import Embeddings
 from .store import Store
 from .keycenter import Keycenter
 from .auth import Auth
+from .profile import Profile
 
 
 class Services:
@@ -15,6 +16,7 @@ class Services:
         self.config = config
         self.keycenter = Keycenter(store.db)
         self.auth = Auth(store.db)
+        self.profile = Profile(store.db, config)
 
     async def namespaces(self) -> list[dict]:
         documents = await self.store.namespaces()

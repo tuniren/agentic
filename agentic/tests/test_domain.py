@@ -84,13 +84,14 @@ def test_embedding_rejects_invalid_response(config, data):
 
 
 async def test_tool_contract_and_type_errors(config, embeddings):
-    assert len(TOOLS) == 15
+    assert len(TOOLS) == 24
     services = Services(AsyncMock(), embeddings, config)
     for tool in TOOLS:
         name = tool["name"]
         assert "namespace" not in SCHEMAS[name]["required"]
         mutates = name in ("kb_upsert_document", "kb_delete_document", "memory_upsert", "memory_delete",
-                           "keycenter_upsert", "keycenter_delete")
+                           "keycenter_upsert", "keycenter_delete", "profile_upsert", "profile_forget",
+                           "profile_distill", "profile_unsuppress")
         assert tool["annotations"]["destructiveHint"] == mutates
         assert tool["annotations"]["readOnlyHint"] != mutates
     for name, args in (("kb_search", {"query": "hello", "namespace": 42}), ("kb_list_documents", {"limit": True}),

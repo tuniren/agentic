@@ -6,12 +6,12 @@ export default defineConfig(({ mode }) => {
   const env = { ...loadEnv(mode, process.cwd(), ''), ...process.env }
   const target = env.AGENTIC_MCP_TARGET || env.SELFAWARE_MCP_TARGET || env.TUAI_MCP_TARGET || 'http://192.168.6.162:30881'
   const proxy: Record<string, ProxyOptions> = {
-    '/api': { target, changeOrigin: false, timeout: 95_000, proxyTimeout: 95_000 },
+    '/api': { target, changeOrigin: false, timeout: 200_000, proxyTimeout: 200_000 },
     '/mcp': {
       target,
       changeOrigin: true,
-      timeout: 30_000,
-      proxyTimeout: 30_000,
+      timeout: 200_000,
+      proxyTimeout: 200_000,
       configure(server) {
         server.on('proxyReq', (request) => {
           // The MCP validates Origin against Host. Forward our fixed upstream origin.

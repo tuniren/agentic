@@ -13,6 +13,8 @@ DEFAULTS: dict[str, str] = {
     "EMBEDDING_API_KEY": "", "EMBEDDING_MODEL": "text-embedding-3-small", "EMBEDDING_DIMENSIONS": "1536",
     "EMBEDDING_BATCH_SIZE": "32", "EMBEDDING_TIMEOUT_SECONDS": "60", "EMBEDDING_SEND_DIMENSIONS": "true",
     "CHUNK_SIZE": "1600", "CHUNK_OVERLAP": "200",
+    "PROFILE_BASE_URL": "", "PROFILE_API_KEY": "", "PROFILE_MODEL": "",
+    "PROFILE_TIMEOUT_SECONDS": "180", "PROFILE_POLL_SECONDS": "10",
 }
 
 
@@ -44,6 +46,12 @@ class AppConfig:
     send_dimensions: bool
     chunk_size: int
     chunk_overlap: int
+
+    profile_base_url: str = ""
+    profile_key: str = ""
+    profile_model: str = ""
+    profile_timeout: int = 180
+    profile_poll: int = 10
 
     @classmethod
     def load(cls, env: dict[str, str] | None = None) -> "AppConfig":
@@ -77,6 +85,9 @@ class AppConfig:
                 (values["EMBEDDING_PROFILE_BASE_URL"] and not http_url(values["EMBEDDING_PROFILE_BASE_URL"])) or
                 not 1 <= len(values["EMBEDDING_MODEL"]) <= 256):
             raise ValueError("Invalid embedding configuration: HTTP(S) URL and model required")
+        if bool(values["PROFILE_BASE_URL"]) != bool(values["PROFILE_MODEL"]) or (
+                values["PROFILE_BASE_URL"] and not http_url(values["PROFILE_BASE_URL"])):
+            raise ValueError("PROFILE_BASE_URL and PROFILE_MODEL must be configured together")
         size = integer("CHUNK_SIZE", 128, 8000)
         overlap = integer("CHUNK_OVERLAP", 0, size - 1)
         return cls(
@@ -87,4 +98,6 @@ class AppConfig:
             values["EMBEDDING_PROFILE_BASE_URL"], values["EMBEDDING_API_KEY"], values["EMBEDDING_MODEL"],
             integer("EMBEDDING_DIMENSIONS", 1, 2000), integer("EMBEDDING_BATCH_SIZE", 1, 128),
             integer("EMBEDDING_TIMEOUT_SECONDS", 1, 2147483647), boolean("EMBEDDING_SEND_DIMENSIONS"), size, overlap,
+            values["PROFILE_BASE_URL"], values["PROFILE_API_KEY"], values["PROFILE_MODEL"],
+            integer("PROFILE_TIMEOUT_SECONDS", 5, 1800), integer("PROFILE_POLL_SECONDS", 1, 300),
         )

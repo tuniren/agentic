@@ -153,7 +153,7 @@ async def test_migration_is_idempotent_adopts_legacy_and_rejects_dimension_drift
     await database.migrate()
     async with database.connection() as conn:
         rows = await (await conn.execute("SELECT adopted FROM agentic.agentic_schema_history")).fetchall()
-    assert len(rows) == 5 and sum(row["adopted"] for row in rows) == 2
+    assert len(rows) == 6 and sum(row["adopted"] for row in rows) == 2
     wrong = Database(replace(database.config, dimensions=4, migrate=False))
     with pytest.raises(RuntimeError, match="EMBEDDING_DIMENSIONS"):
         await wrong.open()

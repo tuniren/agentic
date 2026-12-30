@@ -113,7 +113,7 @@ def verify_endpoints(ui_url, backend_url, ui, values, namespace):
 
     if fetch(backend_url + "/health").get("status") != "UP":
         raise RuntimeError("Database health is not UP")
-    for path in ('/api/documents', '/api/keycenter/entries', '/mcp'):
+    for path in ('/api/documents', '/api/keycenter/entries', '/api/profile/state', '/mcp'):
         try:
             opener.open(backend_url + path, timeout=10)
             raise RuntimeError('Anonymous data access is still allowed')
@@ -123,7 +123,7 @@ def verify_endpoints(ui_url, backend_url, ui, values, namespace):
     if fetch(ui_url + '/api/auth/me')['user']['username'] != headers['X-Agentic-Username']:
         raise RuntimeError('Probe identity does not match')
     index = (ui / "dist/index.html").read_bytes()
-    for route in ("/", "/read", "/documents", "/keycenter"):
+    for route in ("/", "/read", "/documents", "/keycenter", "/profile"):
         if fetch(ui_url + route, json_response=False) != index:
             raise RuntimeError("Served UI differs from this build: " + route)
     # Check the immutable JavaScript asset too, not just SPA fallback HTML.
@@ -143,7 +143,9 @@ def verify_endpoints(ui_url, backend_url, ui, values, namespace):
     tools = {tool["name"] for tool in listed.get("result", {}).get("tools", [])}
     required = {"kb_list_namespaces", "kb_upsert_document", "kb_search", "kb_list_documents", "kb_read_document", "kb_delete_document",
                 "memory_upsert", "memory_search", "memory_list", "memory_read", "memory_delete",
-                "keycenter_search", "keycenter_get", "keycenter_upsert", "keycenter_delete"}
+                "keycenter_search", "keycenter_get", "keycenter_upsert", "keycenter_delete",
+                "context_bootstrap", "profile_list", "profile_read", "profile_upsert", "profile_forget",
+                "profile_distill", "profile_state", "profile_suppressions", "profile_unsuppress"}
     if not required.issubset(tools):
         raise RuntimeError("The deployed MCP is missing knowledge or memory tools")
     definitions = listed["result"]["tools"]
@@ -158,6 +160,19 @@ def verify_endpoints(ui_url, backend_url, ui, values, namespace):
             raise RuntimeError("MCP global verification failed: " + name)
         return json.loads(result["content"][0]["text"])
 
+    profile_state = mcp_tool('profile_state', {})
+    if not isinstance(profile_state.get('generation'), int):
+        raise RuntimeError('Profile state verification failed')
+    if not isinstance(mcp_tool('profile_list', {'limit': 1}).get('items'), list):
+        raise RuntimeError('Profile list verification failed')
+    if not isinstance(fetch(ui_url + '/api/profile/items?limit=1').get('items'), list):
+        raise RuntimeError('Profile browser API verification failed')
+    if not isinstance(mcp_tool('profile_suppressions', {}).get('items'), list):
+        raise RuntimeError('Profile exclusions verification failed')
+    context = mcp_tool('context_bootstrap', {'task': '检查当前任务适用的用户协作方式', 'maxChars': 3000})
+    if not isinstance(context.get('core'), list) or not isinstance(context.get('relevant'), list):
+        raise RuntimeError('Profile context verification failed')
+    print('Verified profile state, items, exclusions and task context through HTTP/MCP', flush=True)
     groups = mcp_tool("kb_list_namespaces", {}).get("items")
     vault = mcp_tool('keycenter_search', {'limit': 1})
     if not isinstance(vault.get('items'), list) or any('secrets' in item for item in vault['items']):

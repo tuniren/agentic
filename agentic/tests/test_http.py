@@ -58,7 +58,7 @@ async def test_protocol_negotiation_tools_errors_and_null_defaults(http, app):
     result = (await rpc("initialize", {"protocolVersion": "future"}))["result"]
     assert result["protocolVersion"] == "2025-06-18"
     assert result["serverInfo"]["name"] == "agentic-knowledge-base"
-    assert len((await rpc("tools/list", {}))["result"]["tools"]) == 15
+    assert len((await rpc("tools/list", {}))["result"]["tools"]) == 24
     assert (await rpc("missing", {}))["error"]["code"] == -32601
     assert (await rpc("tools/call", {"name": "missing"}))["error"]["code"] == -32602
     assert (await rpc("tools/call", {"name": "kb_search", "arguments": {}}))["error"]["code"] == -32602

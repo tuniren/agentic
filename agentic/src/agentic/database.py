@@ -75,6 +75,10 @@ class Database:
         }
         for table in ('rag_document', 'rag_chunk', 'codex_memory', 'keycenter_entry'):
             expected[table].add('owner_id')
+        expected['profile_state'] = {'owner_id', 'generation', 'published_generation', 'status', 'lease_until'}
+        expected['profile_source'] = {'owner_id', 'source_id', 'fingerprint', 'observations'}
+        expected['profile_item'] = {'owner_id', 'id', 'topic', 'scope', 'statement', 'evidence', 'revision'}
+        expected['profile_suppression'] = {'owner_id', 'id', 'topic', 'scope', 'statement', 'evidence_hashes'}
         expected['app_user'] = {'id', 'username', 'password_hash'}
         expected['app_session'] = {'token_hash', 'user_id', 'expires_at'}
         rows = await (await connection.execute("""SELECT table_name, column_name FROM information_schema.columns
@@ -112,6 +116,7 @@ class Database:
                 (3, "V3__keycenter.sql", ("keycenter_entry", "keycenter_audit")),
                 (4, "V4__remove_keycenter_audit.sql", ()),
                 (5, "V5__users_and_ownership.sql", ()),
+                (6, "V6__user_profile.sql", ()),
             ):
                 raw = files("agentic").joinpath("migrations", name).read_bytes()
                 checksum = hashlib.sha256(raw).hexdigest()

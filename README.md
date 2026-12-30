@@ -4,6 +4,8 @@
 
 网页、HTTP API 和 MCP 统一使用用户登录；所有数据按用户 ID 隔离。首次启动创建默认管理员，已有部署数据迁移至 `liyd`，详见 [用户登录与数据隔离](agentic/docs/auth.md)。
 
+用户画像会从长期记忆和授权会话总结持续提炼背景、目标、偏好和协作方式，支持证据追溯、纠正、忘记及按任务提供上下文。使用与模型配置见 [用户画像](agentic/docs/user-profile.md)。
+
 Keycenter 可以在网页或 Codex 中管理 SSH、GitLab 等平台的账号、密码、地址和端口。
 使用现有 MCP 连接即可增删改查，支持把对话中提供的登录信息保存或局部更新；
 使用方式与部署说明见 [Keycenter](agentic/docs/keycenter.md)。

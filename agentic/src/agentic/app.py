@@ -1,5 +1,6 @@
 """HTTP application, resource lifespan, authentication and bounded request bodies."""
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
+import asyncio
 import logging
 import httpx
 from fastapi import FastAPI, Request
@@ -15,6 +16,8 @@ from .store import Store
 from .keycenter import VaultError
 from .auth import COOKIE, SESSION_SECONDS
 from .identity import current_user
+from .profile import ProfileConflict
+from .profile_model import ProfileModel, ProfileError
 
 logger = logging.getLogger(__name__)
 
@@ -120,7 +123,15 @@ def create_app(config: AppConfig | None = None, services: Services | None = None
             await db.open()
             async with httpx.AsyncClient(timeout=config.timeout + 5, trust_env=False) as client:
                 app.state.services = Services(Store(db), Embeddings(client, config), config)
-                yield
+                profile = app.state.services.profile
+                profile.model = ProfileModel(client, config)
+                worker = asyncio.create_task(profile.worker())
+                try:
+                    yield
+                finally:
+                    worker.cancel()
+                    with suppress(asyncio.CancelledError):
+                        await worker
         finally:
             await db.close()
 
@@ -230,6 +241,87 @@ def create_app(config: AppConfig | None = None, services: Services | None = None
         async def action(vault):
             return await vault.delete(identity)
         return await vault_response(request, action)
+
+    async def profile_response(request, action):
+        try:
+            return JSONResponse(jsonable_encoder(await action(request.app.state.services.profile)))
+        except BadInput as exc:
+            return problem(400, str(exc))
+        except ProfileConflict as exc:
+            return problem(409, str(exc))
+        except ProfileError as exc:
+            return problem(503, str(exc))
+        except Exception:
+            logger.error('Profile operation failed')
+            return problem(503, '画像服务暂时不可用')
+
+    async def profile_body(request, allowed):
+        try:
+            body = await request.json()
+        except (ValueError, UnicodeError):
+            raise BadInput('Invalid JSON body') from None
+        if not isinstance(body, dict) or set(body) - set(allowed):
+            raise BadInput('Invalid profile request fields')
+        return body
+
+    @app.get('/api/profile/state')
+    async def profile_state(request: Request):
+        return await profile_response(request, lambda p: p.state())
+
+    @app.post('/api/profile/distill')
+    async def profile_distill(request: Request):
+        async def action(p):
+            body = await profile_body(request, ('enabled',))
+            return await p.enqueue(body.get('enabled'))
+        return await profile_response(request, action)
+
+    @app.get('/api/profile/items')
+    async def profile_items(request: Request):
+        async def action(p):
+            q = request.query_params
+            return await p.list(q.get('query', ''), q.get('category') or None, q.get('status') or None,
+                                integer(request, 'limit', 20), integer(request, 'offset', 0))
+        return await profile_response(request, action)
+
+    @app.post('/api/profile/items')
+    async def profile_create(request: Request):
+        async def action(p):
+            return await p.put(await profile_body(request, ('topic', 'scope', 'category', 'statement',
+                                                           'certainty', 'status', 'core', 'expectedRevision')))
+        return await profile_response(request, action)
+
+    @app.get('/api/profile/items/{item_id}')
+    async def profile_read(item_id: str, request: Request):
+        return await profile_response(request, lambda p: p.read(item_id))
+
+    @app.put('/api/profile/items/{item_id}')
+    async def profile_update(item_id: str, request: Request):
+        async def action(p):
+            return await p.put(await profile_body(request, ('topic', 'scope', 'category', 'statement',
+                                                           'certainty', 'status', 'core', 'expectedRevision')), item_id)
+        return await profile_response(request, action)
+
+    @app.delete('/api/profile/items/{item_id}')
+    async def profile_forget(item_id: str, request: Request):
+        async def action(p):
+            body = await profile_body(request, ('expectedRevision', 'preventRelearning'))
+            return await p.forget(item_id, body.get('expectedRevision'), body.get('preventRelearning', True))
+        return await profile_response(request, action)
+
+    @app.get('/api/profile/suppressions')
+    async def profile_suppressions(request: Request):
+        return await profile_response(request, lambda p: p.suppressions())
+
+    @app.delete('/api/profile/suppressions/{suppression_id}')
+    async def profile_unsuppress(suppression_id: str, request: Request):
+        return await profile_response(request, lambda p: p.unsuppress(suppression_id))
+
+    @app.post('/api/profile/context')
+    async def profile_context(request: Request):
+        async def action(p):
+            body = await profile_body(request, ('task', 'project', 'maxChars'))
+            return await p.bootstrap(body.get('task'), body.get('project'), body.get('maxChars', 6000))
+        return await profile_response(request, action)
 
     @app.get("/api/namespaces")
     async def namespaces(request: Request):
